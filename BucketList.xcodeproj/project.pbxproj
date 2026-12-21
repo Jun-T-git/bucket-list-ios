@@ -35,11 +35,19 @@
 		B0F10002000000000000A003 /* ItemCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20002000000000000A003 /* ItemCandidate.swift */; };
 		B0F10003000000000000A003 /* CandidateGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20003000000000000A003 /* CandidateGenerator.swift */; };
 		B0F10004000000000000A003 /* OnDeviceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20004000000000000A003 /* OnDeviceModel.swift */; };
+		B0F10009000000000000A003 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20009000000000000A003 /* ScreenshotCapture.swift */; };
+		B0F1000C000000000000A003 /* ImageWish.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000C000000000000A003 /* ImageWish.swift */; };
+		B0F1000B000000000000A003 /* SharedInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000B000000000000A003 /* SharedInput.swift */; };
+		B0F1000A000000000000A003 /* DeferredCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000A000000000000A003 /* DeferredCapture.swift */; };
 		B0F10005000000000000A003 /* RuleBasedCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20005000000000000A003 /* RuleBasedCandidate.swift */; };
 		B0F30001000000000000A003 /* URLMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20001000000000000A003 /* URLMetadata.swift */; };
 		B0F30002000000000000A003 /* ItemCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20002000000000000A003 /* ItemCandidate.swift */; };
 		B0F30003000000000000A003 /* CandidateGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20003000000000000A003 /* CandidateGenerator.swift */; };
 		B0F30004000000000000A003 /* OnDeviceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20004000000000000A003 /* OnDeviceModel.swift */; };
+		B0F30009000000000000A003 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20009000000000000A003 /* ScreenshotCapture.swift */; };
+		B0F3000C000000000000A003 /* ImageWish.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000C000000000000A003 /* ImageWish.swift */; };
+		B0F3000B000000000000A003 /* SharedInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000B000000000000A003 /* SharedInput.swift */; };
+		B0F3000A000000000000A003 /* DeferredCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F2000A000000000000A003 /* DeferredCapture.swift */; };
 		B0F30005000000000000A003 /* RuleBasedCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F20005000000000000A003 /* RuleBasedCandidate.swift */; };
 		B0F40002000000000000A004 /* SelectAllTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F40001000000000000A004 /* SelectAllTextField.swift */; };
 		B0F40003000000000000A004 /* SelectAllTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F40001000000000000A004 /* SelectAllTextField.swift */; };
@@ -132,6 +140,10 @@
 		B0F20002000000000000A003 /* ItemCandidate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemCandidate.swift; sourceTree = "<group>"; };
 		B0F20003000000000000A003 /* CandidateGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateGenerator.swift; sourceTree = "<group>"; };
 		B0F20004000000000000A003 /* OnDeviceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceModel.swift; sourceTree = "<group>"; };
+		B0F20009000000000000A003 /* ScreenshotCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCapture.swift; sourceTree = "<group>"; };
+		B0F2000C000000000000A003 /* ImageWish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageWish.swift; sourceTree = "<group>"; };
+		B0F2000B000000000000A003 /* SharedInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedInput.swift; sourceTree = "<group>"; };
+		B0F2000A000000000000A003 /* DeferredCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeferredCapture.swift; sourceTree = "<group>"; };
 		B0F20005000000000000A003 /* RuleBasedCandidate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleBasedCandidate.swift; sourceTree = "<group>"; };
 		B0F40001000000000000A004 /* SelectAllTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectAllTextField.swift; sourceTree = "<group>"; };
 		B0F40010000000000000A004 /* ItemForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemForm.swift; sourceTree = "<group>"; };
@@ -285,6 +297,10 @@
 				B0F20002000000000000A003 /* ItemCandidate.swift */,
 				B0F20003000000000000A003 /* CandidateGenerator.swift */,
 				B0F20004000000000000A003 /* OnDeviceModel.swift */,
+				B0F20009000000000000A003 /* ScreenshotCapture.swift */,
+				B0F2000C000000000000A003 /* ImageWish.swift */,
+				B0F2000B000000000000A003 /* SharedInput.swift */,
+				B0F2000A000000000000A003 /* DeferredCapture.swift */,
 				B0F20005000000000000A003 /* RuleBasedCandidate.swift */,
 			);
 			path = Capture;
@@ -488,6 +504,10 @@
 				B0F10002000000000000A003 /* ItemCandidate.swift in Sources */,
 				B0F10003000000000000A003 /* CandidateGenerator.swift in Sources */,
 				B0F10004000000000000A003 /* OnDeviceModel.swift in Sources */,
+				B0F10009000000000000A003 /* ScreenshotCapture.swift in Sources */,
+				B0F1000C000000000000A003 /* ImageWish.swift in Sources */,
+				B0F1000B000000000000A003 /* SharedInput.swift in Sources */,
+				B0F1000A000000000000A003 /* DeferredCapture.swift in Sources */,
 				B0F10005000000000000A003 /* RuleBasedCandidate.swift in Sources */,
 				B0F40002000000000000A004 /* SelectAllTextField.swift in Sources */,
 				B0F40011000000000000A004 /* ItemForm.swift in Sources */,
@@ -509,6 +529,10 @@
 				B0F30002000000000000A003 /* ItemCandidate.swift in Sources */,
 				B0F30003000000000000A003 /* CandidateGenerator.swift in Sources */,
 				B0F30004000000000000A003 /* OnDeviceModel.swift in Sources */,
+				B0F30009000000000000A003 /* ScreenshotCapture.swift in Sources */,
+				B0F3000C000000000000A003 /* ImageWish.swift in Sources */,
+				B0F3000B000000000000A003 /* SharedInput.swift in Sources */,
+				B0F3000A000000000000A003 /* DeferredCapture.swift in Sources */,
 				B0F30005000000000000A003 /* RuleBasedCandidate.swift in Sources */,
 				B0F40003000000000000A004 /* SelectAllTextField.swift in Sources */,
 				B0F40012000000000000A004 /* ItemForm.swift in Sources */,
@@ -686,7 +710,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -727,7 +751,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -766,7 +790,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -795,7 +819,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -824,7 +848,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -849,7 +873,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -874,7 +898,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -893,7 +917,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

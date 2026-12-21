@@ -12,7 +12,7 @@
 | フィールド | 型 | 意味 |
 |-----------|----|------|
 | `id` | `Int` | 単調増加の識別子。次 ID は現在の項目と省略可能な保存済み最大 ID の大きい方に 1 を加える |
-| `title` | `String` | 体言止めの主題（[設計原則§7](../philosophy/02-設計原則.md)）。生成時は30字上限 |
+| `title` | `String` | 対象や体験を表す短い名詞句（[設計原則§7](../philosophy/02-設計原則.md)）。生成時は30字上限 |
 | `priority` | `Priority` | 軸①。1アイテム1つ |
 | `seasons` | `[SeasonTag]` | 軸②。複数選択可。**空 = いつでも** |
 | `tags` | `[String]` | 軸③。タグ**キー**の配列（複数選択可） |
@@ -20,6 +20,7 @@
 | `done` / `doneAt` | `Bool` / `Date?` | 消化フラグと達成日時。`doneAt` がレポート集計を駆動 |
 | `via` | `String?` | 由来（"共有" / "URL" / "X" 等）。プロベナンス |
 | `url` | `String?` | 元リンク |
+| `pendingCapture` | `UUID?` | [先に保存](capture-pipeline.md)した項目の照合用。旧データ・完了後はなし。 |
 | `savedAt` | `String` | "yyyy·MM·dd"（中黒区切り） |
 
 ## 軸①：`Priority`

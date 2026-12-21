@@ -4,11 +4,7 @@ import Foundation
 // fails. Reads the on-device metadata + user memo, picks a category by keyword,
 // and shapes a "やりたいこと" title. Always returns something usable.
 //
-// Policy: the title is the *subject* as a noun phrase (体言止め) — never an
-// action. Whether the user wants to go to / watch / cook the thing is intent
-// that isn't in the shared content, so we don't guess a verb (mirrors the
-// on-device model). Category keywords still drive the tag + confidence, just not
-// the wording. The user adds a verb in the confirm sheet if they want one.
+// Infer the experience only from concrete cues. Keep uncertain drafts editable.
 enum RuleBasedCandidate {
 
     static func make(metadata: LinkMetadata, memo: String, sharedText: String = "", allTags: [TagDef]) -> ItemCandidate {
@@ -21,17 +17,50 @@ enum RuleBasedCandidate {
                       metadata.description, metadata.resolvedURL.absoluteString]
             .compactMap { $0 }.joined(separator: " ")
 
-        // --- Category detection drives only the tag + confidence; the title is
-        // always the subject noun phrase. Non-outing kinds are checked first so a
-        // recipe/video/product gets its category tag rather than a generic one. ---
-
+        let lines = [memo, sharedText, metadata.title, metadata.description].compactMap { $0 }
+            .flatMap { $0.components(separatedBy: .newlines) }.filter { !$0.isEmpty }
+        let context = lines.joined(separator: "\n")
+        let intent = WishDecision.inferred(name ?? "", text: context)
+        // Prefer concrete evidence over the platform (a Short can be a recipe).
+        if intent == .cook || context.contains("作り方") {
+            for line in lines {
+                guard let heading = primaryName(line),
+                      let suffix = heading.range(of: "(のレシピ|レシピ|の作り方)$", options: .regularExpression)
+                else { continue }
+                let dish = String(heading[..<suffix.lowerBound])
+                    .replacingOccurrences(of: "^(手作り|おうち|自家製)", with: "", options: .regularExpression)
+                guard intent == .cook || Classifier.tags(dish).contains("food") || ImageWish.isDish(dish) else { continue }
+                let decision = WishDecision(subject: dish, title: "手作り" + dish, printedName: "", intent: .cook)
+                if decision.validForLink(lines) {
+                    return finish(decision.title, tagHints: ["food"], confidence: 0.7, needsName: false,
+                                  metadata: metadata, signal: signal, allTags: allTags)
+                }
+            }
+        }
+        if let venue = metadata.placeName, intent == .taste, !ImageWish.isDish(venue),
+           let dish = lines.first(where: ImageWish.isDish) {
+            let decision = WishDecision(subject: dish, title: venue + "の" + dish, printedName: venue, intent: .taste)
+            if decision.validForLink(lines + [venue]) {
+                return finish(decision.title, tagHints: ["food"], confidence: 0.7, needsName: false,
+                              metadata: metadata, signal: signal, allTags: allTags)
+            }
+        }
+        if PostContext.supports(metadata.sourceType), let subject = metadata.placeName {
+            let direct = Classifier.tags(subject)
+            return finish(subject, tagHints: direct.isEmpty ? outingTags(signal: signal, host: host) : direct,
+                          confidence: 0.85, needsName: false, metadata: metadata, signal: signal, allTags: allTags)
+        }
+        if metadata.sourceType == .youtube, let name, let hint = intent.tag {
+            return finish(name, tagHints: [hint], confidence: 0.62, needsName: !ScreenshotCapture.plausibleTitle(name),
+                          metadata: metadata, signal: signal, allTags: allTags)
+        }
         if metadata.sourceType == .youtube ||
             matches(signal, "映画|movie|cinema|trailer|予告|netflix|prime video|配信|作品|アニメ|ドラマ") {
             return finish(name ?? "この作品", tagHints: ["leisure"],
                           confidence: name != nil ? 0.72 : 0.4, needsName: name == nil,
                           metadata: metadata, signal: signal, allTags: allTags)
         }
-        if matches(signal, "レシピ|recipe|作り方|材料|献立") {
+        if matches(signal, "レシピ|recipe|材料一覧|献立") {
             return finish(name ?? "この料理", tagHints: ["food"],
                           confidence: name != nil ? 0.66 : 0.4, needsName: name == nil,
                           metadata: metadata, signal: signal, allTags: allTags)
@@ -41,7 +70,7 @@ enum RuleBasedCandidate {
                           confidence: name != nil ? 0.66 : 0.4, needsName: name == nil,
                           metadata: metadata, signal: signal, allTags: allTags)
         }
-        if matches(signal, "解説|入門|方法|やり方|とは|tutorial|guide|how to|講座|まとめ|について調") {
+        if matches(signal, "解説|入門|方法|作り方|やり方|とは|tutorial|guide|how to|講座|まとめ|について調") {
             return finish(name ?? "この記事", tagHints: ["c-learn", "学び"],
                           confidence: name != nil ? 0.58 : 0.4, needsName: name == nil,
                           metadata: metadata, signal: signal, allTags: allTags)
@@ -215,7 +244,7 @@ enum RuleBasedCandidate {
         // poster's name. (The on-device model extracts the venue from the caption
         // when it can; this deterministic path stays conservative.)
         let candidates: [String?] = isSocial
-            ? [md.placeName, primaryName(sharedText), primaryName(memo)]
+            ? [md.placeName, primaryName(memo), primaryName(sharedText), primaryName(md.description)]
             : [md.placeName, primaryName(md.title), primaryName(md.siteName),
                primaryName(sharedText), primaryName(memo)]
         for c in candidates where !GenericTitle.isGeneric(c) && !isOrgName(c) { return c }
@@ -257,7 +286,8 @@ enum RuleBasedCandidate {
         // Reject an article headline (a sentence, not a name) — these read badly
         // as "{headline}に行く". The seasonal / confirm fallbacks handle them.
         if trimmed.rangeOfCharacter(from: CharacterSet(charactersIn: "！!？?。、…")) != nil { return nil }
-        if trimmed.count > 24 { return nil }
+        if trimmed.count > 24 || trimmed.contains("\n") ||
+            trimmed.range(of: #"[@#＃]|(ました|です|ます|する|たい|行く|ください)$"#, options: .regularExpression) != nil { return nil }
         return trimmed
     }
 

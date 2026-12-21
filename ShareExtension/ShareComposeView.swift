@@ -13,6 +13,7 @@ import SwiftUI
 // unreadable link leaves the keyword draft in place and shows a small notice.
 struct ShareComposeView: View {
     let initialTitle: String
+    let image: NSItemProvider?
     let url: String?
     let onSave: () -> Void
     let onCancel: () -> Void
@@ -26,6 +27,10 @@ struct ShareComposeView: View {
 
     @State private var allTags: [TagDef] = Tags.defaults
 
+    @State private var started = false
+    @State private var imageNotice: String?
+    @State private var imageChoices: [ItemCandidate] = []
+    @State private var readingImage = false
     @State private var useAuto = true
     @State private var isGenerating = false
     @State private var prewarmed = false
@@ -47,11 +52,20 @@ struct ShareComposeView: View {
 
     private var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    private var canDefer: Bool {
+        canSave && useAuto && touched.isEmpty && (readingImage ||
+            (isGenerating && urlInput.trimmingCharacters(in: .whitespaces) == lastQueriedURL))
+    }
+
     private func markTouched(_ f: TouchedField) {
         if !applying { touched.insert(f) }
     }
 
     private var urlNotice: String? {
+        if (urlState == .lowConfidence || urlState == .failed),
+           PostContext.supports(SourceType.detect(from: URLSafety.normalized(urlInput))) {
+            return "投稿の内容を特定できませんでした。タイトルを入力するか、スクリーンショットをWishesに共有してください。"
+        }
         switch urlState {
         case .invalidFormat: return "URLの形式で入力してください"
         case .failed:        return "このリンクを読み取れませんでした。内容を手入力してください。"
@@ -65,6 +79,42 @@ struct ShareComposeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                if canDefer {
+                    Text(readingImage ? "先に保存して、季節やタグはあとで自動補完できます。" :
+                         "先に保存して、タイトルやタグはあとで自動補完できます。")
+                        .font(Theme.Font.sans(14, weight: .medium))
+                        .foregroundColor(Theme.Color.ink1)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                } else if let imageNotice {
+                    HStack(spacing: 8) {
+                        if readingImage { ProgressView().controlSize(.small) }
+                        Text(imageNotice)
+                            .font(Theme.Font.sans(14, weight: .medium))
+                            .foregroundColor(Theme.Color.ink1)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                }
+                if !readingImage, imageChoices.contains(where: { $0.title != title }) {
+                    Menu {
+                        ForEach(imageChoices, id: \.title) { option in
+                            Button(option.title) {
+                                title = option.title
+                                markTouched(.title)
+                                imageNotice = nil
+                                applySeasonsTags(option.seasons, option.tags,
+                                                 applySeasons: !touched.contains(.seasons),
+                                                 applyTags: !touched.contains(.tags))
+                            }
+                        }
+                    } label: {
+                        Label("別のタイトル候補を選ぶ", systemImage: "text.viewfinder")
+                            .font(Theme.Font.sans(14, weight: .medium))
+                            .foregroundColor(Theme.Color.green700)
+                            .frame(minHeight: 44)
+                    }
+                }
                 ItemForm(
                     title: $title,
                     memo: $memo,
@@ -92,7 +142,7 @@ struct ShareComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cancelImport(); onCancel() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
+                    Button(canDefer ? "先に保存" : "保存") { save() }
                         .disabled(!canSave)
                         .fontWeight(.semibold)
                 }
@@ -110,6 +160,8 @@ struct ShareComposeView: View {
     // MARK: - Logic
 
     private func start() {
+        guard !started else { return }
+        started = true
         Analytics.prepareFirstValueScope()
         // Make sure the file-coordinated store is seeded from any legacy blobs
         // before we read it, then load the user's current custom tags.
@@ -121,6 +173,10 @@ struct ShareComposeView: View {
         // Seed an instant, savable draft (shared page title + offline keyword
         // classifier) so the sheet is editable and saveable right away.
         applyManualDefaults()
+        if let image {
+            readImage(image)
+            return
+        }
         // With a URL, read it in the background and auto-adopt a successful result.
         // 自動分類オフ時は AI 補完（URL自動読み取り）を行わない — 手で編集・保存できる
         // 下書きだけを残す。ウォームアップも読み取りもスキップする。
@@ -132,6 +188,40 @@ struct ShareComposeView: View {
         }
     }
 
+    private func readImage(_ image: NSItemProvider) {
+        guard useAuto else {
+            imageNotice = "自動分類がオフです。タイトルを入力してください。"
+            return
+        }
+        guard Storage.canAutoCapture else { urlState = .blockedFree; return }
+        readingImage = true
+        imageNotice = "画像からやりたいことを探しています…"
+        let operation = Analytics.Operation(.importItem)
+        importOperation = operation
+        genTask = Task {
+            let candidate = await ScreenshotCapture.make(provider: image, tags: allTags, onChoices: { options in
+                guard !Task.isCancelled, operation === importOperation else { return }
+                imageChoices = options
+            }) { draft in
+                guard !Task.isCancelled, operation === importOperation, urlInput.isEmpty else { return }
+                applyAI(draft)
+                imageNotice = "季節とタグを確認中…"
+            }
+            guard !Task.isCancelled, operation === importOperation, urlInput.isEmpty else { return }
+            readingImage = false
+            guard let candidate else {
+                imageNotice = "画像から候補を絞れませんでした。タイトルを入力してください。"
+                operation.finish(.error, error: .validation)
+                return
+            }
+            applyAI(candidate)
+            imageNotice = nil
+            urlState = .ok
+            importAdopted = true
+            Storage.consumeFreeCapture()
+        }
+    }
+
     private func cancelImport() {
         importOperation?.finish(.cancelled)
         importOperation = nil
@@ -139,6 +229,13 @@ struct ShareComposeView: View {
     }
 
     private func handleUrlChanged(_ v: String) {
+        if readingImage {
+            genTask?.cancel()
+            readingImage = false
+            cancelImport()
+        }
+        imageNotice = nil
+        imageChoices = []
         if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL { cancelImport() }
         if useAuto, !prewarmed, !v.trimmingCharacters(in: .whitespaces).isEmpty {
             prewarmed = true
@@ -195,7 +292,7 @@ struct ShareComposeView: View {
             // for login-walled apps it often holds the real subject the server
             // fetch can't see. `initialTitle` is the untouched shared text.
             let c = await CandidateGenerator.make(rawURL: raw, memo: memo,
-                                                  sharedText: initialTitle, existingTags: allTags)
+                                                  sharedText: raw == url ? initialTitle : "", existingTags: allTags)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // Only the result for the URL still in the field wins.
@@ -220,7 +317,8 @@ struct ShareComposeView: View {
                         operation.finish(.error, error: .validation)
                         Analytics.captureResult("low_confidence", source: "share")
                     } else {
-                        // Couldn't read at all — keep the keyword draft, just warn.
+                        if !touched.contains(.title), initialTitle == URL(string: raw)?.host,
+                           PostContext.supports(SourceType.detect(from: URL(string: raw))) { title = "" }
                         urlState = .failed
                         operation.finish(.error, error: .unknown)
                         Analytics.captureResult("failed", source: "share")
@@ -247,7 +345,7 @@ struct ShareComposeView: View {
     // (offline, not the model). Seeds the form before the reading lands.
     private func applyManualDefaults() {
         applying = true
-        title = initialTitle
+        title = String(initialTitle.prefix(ItemCandidate.titleMaxLength))
         if useAuto {
             priority = Classifier.priority(initialTitle)
             applySeasonsTags(Classifier.seasons(initialTitle), Classifier.tags(initialTitle))
@@ -302,21 +400,22 @@ struct ShareComposeView: View {
         // Append through a coordinated read-modify-write: the id is computed
         // from the freshly-read document and the new item is merged in, so a
         // simultaneous host write can't drop either side's changes.
+        let deferred = canDefer
         let adoptedOperation = importAdopted && importOperation?.finished == false ? importOperation : nil
-        if adoptedOperation == nil { cancelImport() }
         let operation = adoptedOperation ?? Analytics.Operation(.saveItem)
         var tagCount = 0
         let updated = SharedStore.updateDocument { doc in
             guard let id = doc.nextItemID else { return false }
             let selectedTags = doc.availableTags(tags)
             tagCount = selectedTags.count
-            let item = BucketItem(
+            var item = BucketItem(
                 id: id, title: trimmed, priority: priority,
                 seasons: seasons.isEmpty ? [.any] : seasons,
                 tags: selectedTags, meta: memo.trimmingCharacters(in: .whitespacesAndNewlines),
                 done: false, doneAt: nil, via: "共有", url: savedURL,
                 savedAt: BucketItem.savedAtFormatter.string(from: Clock.today)
             )
+            if deferred { item.pendingCapture = UUID() }
             doc.items.insert(item, at: 0)
             return true
         }
@@ -325,6 +424,12 @@ struct ShareComposeView: View {
         // succeeded; otherwise warn instead of losing the item silently.
         operation.finish(ok ? .success : .error, error: .storage)
         if ok {
+            if adoptedOperation == nil { cancelImport() }
+            if deferred {
+                genTask?.cancel()
+                Storage.consumeFreeCapture()
+                DeferredCapture.schedule()
+            }
             Analytics.firstItemSaved()
             // Queued in the App Group; the host app sends it on next foreground.
             Analytics.itemAdded(priority: priority, seasons: seasons, tagCount: tagCount,

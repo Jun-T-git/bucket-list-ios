@@ -14,7 +14,7 @@ docs/
   architecture/              どう作られているか（コードの地図）
     overview.md               単一 AppStore / 永続化3層 / App Group / 起動時リロード
     data-model.md             3軸モデル（優先度×季節×タグ）と主要な型
-    capture-pipeline.md       URL → やりたいこと候補（オンデバイス）
+    capture-pipeline.md       URL・画像 → やりたいこと候補（オンデバイス）
   workflows/                 どう回すか（作業手順）
     build-and-verify.md       ビルド・型チェック・テスト・視覚確認・hooks の関係
     release-runbook.md        App Store 提出・TestFlight 配信の手順（scripts/release-testflight.sh / submit-appstore.py）

@@ -199,6 +199,8 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
     var via: String?
     var url: String?
     var savedAt: String
+    // Only a token survives a quick save. Never persist the screenshot or OCR transcript.
+    var pendingCapture: UUID?
 
     // Seasons with the "empty means いつでも" rule applied — an item with no
     // season tags behaves as `.any`. Filtering, sorting, counting, the report and
@@ -207,7 +209,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
 
     // Decode tolerantly — older payloads may lack `tags` / `doneAt`.
     enum CodingKeys: String, CodingKey {
-        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt
+        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt, pendingCapture
     }
     init(id: Int, title: String, priority: Priority, seasons: [SeasonTag],
          tags: [String], meta: String, done: Bool, doneAt: Date? = nil,
@@ -233,6 +235,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         doneAt = try? c.decode(Date.self, forKey: .doneAt)
         via  = try? c.decode(String.self, forKey: .via)
         url  = try? c.decode(String.self, forKey: .url)
+        pendingCapture = try? c.decode(UUID.self, forKey: .pendingCapture)
         savedAt = (try? c.decode(String.self, forKey: .savedAt)) ?? ""
         // Items checked off before doneAt existed: approximate with savedAt
         // so the report doesn't silently drop them.
@@ -253,6 +256,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         try c.encodeIfPresent(via, forKey: .via)
         try c.encodeIfPresent(url, forKey: .url)
         try c.encode(savedAt, forKey: .savedAt)
+        try c.encodeIfPresent(pendingCapture, forKey: .pendingCapture)
     }
 
     // Shared formatter for the "yyyy·MM·dd" savedAt string (mid-dot separated).
@@ -784,6 +788,7 @@ final class AppStore: ObservableObject {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         // Compute the requested edit from the item shown on screen.
         var next = items
+        next[idx].pendingCapture = nil
         next[idx].done.toggle()
         let nowDone = next[idx].done
         if nowDone {
@@ -849,6 +854,7 @@ final class AppStore: ObservableObject {
         guard !ids.isEmpty else { return }
         var next = items
         for i in next.indices where ids.contains(next[i].id) {
+            next[i].pendingCapture = nil
             if !next[i].tags.contains(key) { next[i].tags.append(key) }
         }
         guard storeItemChanges(next) else { return }
@@ -860,6 +866,7 @@ final class AppStore: ObservableObject {
         guard !ids.isEmpty else { return }
         var next = items
         for i in next.indices where ids.contains(next[i].id) {
+            next[i].pendingCapture = nil
             next[i].tags.removeAll { $0 == key }
         }
         guard storeItemChanges(next) else { return }
@@ -900,6 +907,7 @@ final class AppStore: ObservableObject {
         var next = items
         var newlyDone: [BucketItem] = []
         for i in next.indices where ids.contains(next[i].id) {
+            next[i].pendingCapture = nil
             let wasDone = next[i].done
             if done {
                 next[i].done = true
@@ -962,6 +970,7 @@ final class AppStore: ObservableObject {
     func markDone(id: Int, date: Date) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         var next = items
+        next[idx].pendingCapture = nil
         next[idx].done = true
         next[idx].doneAt = date
         let operation = items[idx].done ? nil : Analytics.Operation(.completeItem)
@@ -1014,6 +1023,7 @@ final class AppStore: ObservableObject {
         guard let idx = items.firstIndex(where: { $0.id == id }),
               expected == nil || items[idx] == expected else { return false }
         var next = items
+        next[idx].pendingCapture = nil
         next[idx].title = title
         next[idx].priority = priority
         next[idx].seasons = seasons
@@ -1839,13 +1849,13 @@ enum Classifier {
     // Compiled-regex cache. The keyword patterns are matched many times per
     // keystroke while the user types a title; compiling each pattern on every
     // call (the old `range(of:options:.regularExpression)` / per-call
-    // NSRegularExpression) showed up as avoidable work. Classification runs on
-    // the main thread, so a plain static cache needs no locking.
-    private static var regexCache: [String: NSRegularExpression] = [:]
+    // NSRegularExpression) showed up as avoidable work. Keep lookups and
+    // inserts safe when independent capture requests classify concurrently.
+    private static let regexCache = NSCache<NSString, NSRegularExpression>()
     private static func regex(_ pattern: String) -> NSRegularExpression? {
-        if let cached = regexCache[pattern] { return cached }
+        if let cached = regexCache.object(forKey: pattern as NSString) { return cached }
         guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        regexCache[pattern] = re
+        regexCache.setObject(re, forKey: pattern as NSString)
         return re
     }
 

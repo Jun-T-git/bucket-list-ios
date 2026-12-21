@@ -34,6 +34,8 @@ struct AddEditSheet: View {
 
     // URL → background AI reading (surfaced as a preview, applied on 反映).
     @State private var urlInput = ""
+    @State private var pastedCaption = ""
+    @State private var pastedLink = ""
     @State private var isGenerating = false
     @State private var pendingCandidate: ItemCandidate? = nil
     @State private var prewarmed = false
@@ -116,6 +118,10 @@ struct AddEditSheet: View {
     }
 
     private var urlNotice: String? {
+        if (urlState == .lowConfidence || urlState == .failed),
+           PostContext.supports(SourceType.detect(from: URLSafety.normalized(urlInput))) {
+            return "投稿の内容を特定できませんでした。タイトルを入力するか、スクリーンショットをWishesに共有してください。"
+        }
         switch urlState {
         case .invalidFormat: return "URLの形式で入力してください"
         case .failed:        return "このリンクを読み取れませんでした。URLをご確認ください。"
@@ -164,11 +170,18 @@ struct AddEditSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.pageBackground)
-        .onAppear { populateState() }
+        .onAppear {
+            if let id = editingItem?.id { DeferredCapture.editingIDs.insert(id) }
+            populateState()
+        }
         // Refresh the cached keyword draft only when the title actually changes,
         // not on every render / binding read.
         .onChange(of: title) { _, _ in recomputeAIDraft() }
-        .onDisappear { autoTask?.cancel(); genTask?.cancel() }
+        .onDisappear {
+            if let id = editingItem?.id { DeferredCapture.editingIDs.remove(id) }
+            autoTask?.cancel()
+            genTask?.cancel()
+        }
         // Block swipe-to-dismiss while there are unsaved edits; the user must use
         // キャンセル, which then confirms the discard.
         .interactiveDismissDisabled(isDirty)
@@ -235,6 +248,21 @@ struct AddEditSheet: View {
     }
 
     private func handleUrlChanged(_ v: String) {
+        // TikTok and X can copy a caption and link as one string.
+        if v != pastedLink {
+            pastedCaption = ""
+            pastedLink = ""
+            if v.contains(where: { $0.isWhitespace }), v.lowercased().contains("http") {
+                let parts = SharedInput.split(v)
+                if let link = parts.link {
+                    pastedCaption = parts.caption
+                    pastedLink = link.absoluteString
+                    urlInput = pastedLink
+                    lastQueriedURL = ""
+                    return
+                }
+            }
+        }
         if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL {
             cancelImport()
             captureApplied = false
@@ -292,12 +320,13 @@ struct AddEditSheet: View {
         withAnimation(.easeInOut(duration: 0.2)) { isGenerating = true }
         let memo = note
         let tags = store.allTags
+        let caption = pastedCaption
         genTask?.cancel()
         cancelImport()
         let operation = isEditing ? nil : Analytics.Operation(.importItem)
         importOperation = operation
         genTask = Task {
-            let c = await CandidateGenerator.make(rawURL: raw, memo: memo, existingTags: tags)
+            let c = await CandidateGenerator.make(rawURL: raw, memo: memo, sharedText: caption, existingTags: tags)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // Only the result for the URL still in the field wins — drops

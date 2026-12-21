@@ -9,9 +9,9 @@ paths:
 
 正典：[設計原則§7・§8](../../docs/philosophy/02-設計原則.md) / [capture-pipeline](../../docs/architecture/capture-pipeline.md)
 
-- **体言止め・意図を足さない**：生成タイトルは名詞句で止める。「〜する/〜したい」を付けない。
+- **体言止め**：画像とURLで[ADR 0008](../../docs/decisions/0008-shared-wish-intent.md)に沿ってWishやWantを推定する。生成タイトルは名詞句で止める。「〜する/〜したい」を付けない。
   LLM（`OnDeviceModel` の `@Guide`）とルールベース（`RuleBasedCandidate`）で**表現を統一**する。
-- **オンデバイス完結・外部送信禁止**：入力は端末内取得メタデータ（LinkPresentation 中心）のみ。
+- **オンデバイス完結・外部送信禁止**：画像・共有文の分類は端末内で行う。
   ページ本文・ユーザーテキストをサーバーへ送らない。バックエンドを足さない。
 - **フォールバック必須**：LLM が使えない端末（多くのシミュレータ）でも `RuleBasedCandidate` が必ず候補を返す。
 - **上限**：`TagValidator` はタグ最大3・実在キーのみ・重複除去。タイトルは30字ハードキャップ。

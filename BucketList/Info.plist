@@ -2,9 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Merged into the Xcode-generated Info.plist (GENERATE_INFOPLIST_FILE=YES).
-	     Only Firebase Analytics switches live here; everything else stays in the
-	     target's INFOPLIST_KEY_* build settings. -->
+	<key>UIBackgroundModes</key>
+	<array><string>fetch</string></array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array><string>teratech.BucketList.capture</string></array>
 
 	<!-- Collect nothing until Analytics.start() applies the user's choice
 	     (設定 → プライバシー → 利用状況の送信). -->

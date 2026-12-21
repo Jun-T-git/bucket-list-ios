@@ -39,7 +39,11 @@ BucketList/
   SettingsView.swift    — 設定 tab (通知/AI/タグ管理/データ)
   SelectAllTextField.swift — UITextField wrapper: selects-all on focus so an
                           AI suggestion can be overwritten without deleting
-  Capture/              — URL → やりたいこと候補 (on-device, no backend)
+  Capture/              — URL・画像 → やりたいこと候補
+    SharedInput.swift       — 共有リンク・文章・画像の振り分け
+    ScreenshotCapture.swift — iOS 27以降の画像直接入力、Visionの文字認識・画像分類への切り替え
+    ImageWish.swift         — 保存したい体験の推定とタイトル提案
+    DeferredCapture.swift   — 「先に保存」した項目の補完
     URLMetadata.swift       — normalize / SourceType / SSRF guard / redirects /
                             bounded HTML·OGP → LinkMetadata
     ItemCandidate.swift     — editable candidate model + tag validation
@@ -50,8 +54,7 @@ BucketList/
   Assets.xcassets/      — AccentColor + AppIcon (1024px, brand motif)
   Preview Content/      — SwiftUI preview asset catalog
 ShareExtension/         — 共有拡張ターゲット (コア体験① 回収)
-  ShareViewController.swift — principal class: pulls URL/text/title from the
-                          share sheet, hosts the SwiftUI confirm sheet
+  ShareViewController.swift — 共有データを受け取り、確認画面を表示
   ShareComposeView.swift   — SwiftUI confirm sheet (title + priority + AI
                           おまかせ draft → Storage 直書き, via "共有")
   Info.plist            — NSExtension (share-services activation rule)
@@ -97,14 +100,11 @@ WidgetExtension/        — ホームウィジェットターゲット (コア�
 - **AI classifier** — `Classifier` (Models.swift) regex heuristics draft
   priority/seasons/tags as you *type a title* (instant, offline). Respects the
   設定 › 自動分類 toggle (off = manual pickers, no AI drafts).
-- **URL → candidate (on-device)** — paste a link in the add sheet or share one
-  to the app, and `Capture/` turns it into an editable "やりたいこと" candidate
-  (rewritten title + tags). Metadata comes from one bounded HTML/OGP request (validated redirects,
-  256 KiB retained, six-second total deadline); the draft comes from **Apple Foundation Models**
-  (on-device LLM, iOS 26 + Apple Intelligence) and falls back to the keyword
-  rules otherwise. Nothing is sent to a backend. The title field selects-all on
-  focus so the suggestion can be overwritten in one keystroke; tags/season/
-  priority are tap-to-toggle — accept in one tap, override without deleting.
+- **リンク・スクショから追加** — 共有メニューで「Wishes」を選び、タイトル・季節・タグを確認して「保存」。
+  文字のない料理・風景の写真も1枚ずつ共有できる。被写体や投稿文に合わせてタイトルを提案し、「別のタイトル候補を選ぶ」で選び直せる。
+  「先に保存」なら解析の完了前に元のアプリへ戻れる。設定の自動分類オフ時は手入力。
+  TikTok・YouTube・Shorts・Instagram投稿・リール・Xの公開情報と共有文の扱いは
+  [取り込みパイプライン](docs/architecture/capture-pipeline.md)を参照。
 - **Swipe-to-reveal** on list rows: 消化 + 削除 (with undo toast); only one
   row open at a time.
 - **Custom tag manager** in 設定: rename / delete, max 10. Removing a tag

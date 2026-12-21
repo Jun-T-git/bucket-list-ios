@@ -1,5 +1,6 @@
-import Foundation
 import Testing
+import UIKit
+import UniformTypeIdentifiers
 @testable import Wishes
 
 // Pure-logic tests for the URL→candidate pipeline's honesty guarantees.
@@ -61,6 +62,370 @@ struct ItemCandidateTests {
 
     @Test func titleCapIsThirty() {
         #expect(ItemCandidate.titleMaxLength == 30)
+    }
+}
+
+struct ScreenshotCaptureTests {
+    private func fallback(_ lines: [String], tags: [TagDef]) -> ItemCandidate? {
+        ImageWish(lines: lines, labels: [:]).candidates(tags: tags).first
+    }
+
+    @Test func groundingAndFallback() {
+        #expect(ScreenshotCapture.grounded("喫茶 青空", in: "駅前の喫茶青空"))
+        #expect(!ScreenshotCapture.grounded("喫茶白鳥", in: "喫茶青空"))
+        #expect(fallback(["9:41", "フォロー中", "@cafe", "https://example.org", "保存"], tags: []) == nil)
+        for noise in ["今すぐ予約する", "星浜に行きたい", "taro_trip", "taro.trip", "フォローしてね"] {
+            #expect(!ScreenshotCapture.grounded(noise, in: noise))
+            #expect(fallback([noise], tags: []) == nil)
+        }
+        let draft = fallback(["投稿", "星浜花火大会", "予約する"], tags: Tags.defaults)
+        #expect(draft?.title == "星浜花火大会")
+        #expect(draft?.shouldConfirm == true)
+        #expect(draft?.bestURL == nil)
+        #expect(draft?.tags == ["leisure"])
+        #expect(fallback([String(repeating: "花", count: 31)], tags: []) == nil)
+    }
+
+    @MainActor @Test func readsSharedPNG() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1600), format: format)
+            .pngData { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 900, height: 1600))
+                ("星浜花火大会" as NSString).draw(at: CGPoint(x: 90, y: 450),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 92), .foregroundColor: UIColor.black])
+            }
+        let provider = NSItemProvider(item: data as NSData, typeIdentifier: UTType.png.identifier)
+        let image = try #require(ScreenshotCapture.imageProvider(in: [provider]))
+        var draft: ItemCandidate?
+        let candidate = await ScreenshotCapture.make(provider: image, tags: Tags.defaults, onDraft: { draft = $0 })
+        #expect(draft?.title.replacingOccurrences(of: " ", with: "") == "星浜花火大会")
+        #expect(draft?.shouldConfirm == true)
+        #expect(candidate?.title.replacingOccurrences(of: " ", with: "") == "星浜花火大会")
+        #expect(candidate?.sourceURL == nil)
+
+    }
+}
+
+struct DeferredCaptureTests {
+    private func sample() -> BucketItem {
+        var item = BucketItem(id: 5, title: "example.org", priority: .maybe, seasons: [.any],
+                              tags: [], meta: "メモ", done: false, via: "共有",
+                              url: "https://example.org", savedAt: "2026·12·21")
+        item.pendingCapture = UUID()
+        return item
+    }
+
+    private let candidate = ItemCandidate(title: "花火大会", tags: ["レジャー", "unknown"],
+        seasons: [.season(.summer)], priority: .top, confidence: 0.9,
+        needsUserConfirmation: false, sourceURL: nil, canonical: nil)
+
+    @Test func restoresAndCompletesExactlyOnce() throws {
+        let original = sample()
+        var item = try JSONDecoder().decode(BucketItem.self, from: JSONEncoder().encode(original))
+        #expect(item == original)
+        DeferredCapture.merge(candidate, into: &item, matching: original, tags: Tags.defaults)
+        #expect(item.pendingCapture == nil)
+        #expect(item.title == "花火大会")
+        #expect(item.tags == ["leisure"])
+        #expect(item.seasons == [.season(.summer)])
+        #expect(item.meta == original.meta && item.priority == original.priority && item.url == original.url)
+        var different = candidate
+        different.title = "別の結果"
+        DeferredCapture.merge(different, into: &item, matching: original, tags: Tags.defaults)
+        #expect(item.title == "花火大会")
+    }
+
+    @Test func rejectsStaleResults() {
+        let original = sample()
+        var item = original
+        item.title = "自分で入力"
+        DeferredCapture.merge(candidate, into: &item, matching: original, tags: Tags.defaults)
+        #expect(item.title == "自分で入力" && item.tags.isEmpty)
+        var replacement = sample()
+        DeferredCapture.merge(candidate, into: &replacement, matching: original, tags: Tags.defaults)
+        #expect(replacement.title == original.title)
+    }
+
+    @Test func keepsImageTitleAndExistingClassification() {
+        var original = sample()
+        original.url = nil
+        original.tags = ["travel"]
+        original.seasons = [.season(.spring)]
+        original.title = "桜の名所"
+        var item = original
+        DeferredCapture.merge(candidate, into: &item, matching: original, tags: Tags.defaults)
+        original.pendingCapture = nil
+        #expect(item == original)
+    }
+
+    @Test func keepsSavedDraftWhenUncertain() {
+        var original = sample()
+        var item = original
+        var uncertain = candidate
+        uncertain.needsUserConfirmation = true
+        DeferredCapture.merge(uncertain, into: &item, matching: original, tags: Tags.defaults)
+        original.pendingCapture = nil
+        #expect(item == original)
+        let encoded = try? JSONEncoder().encode(item)
+        #expect(encoded.map { !String(decoding: $0, as: UTF8.self).contains("pendingCapture") } == true)
+    }
+}
+
+struct SharedInputTests {
+    @MainActor @Test func findsLinkInTextAndMergesExtensionItems() async throws {
+        let first = NSExtensionItem()
+        first.attributedContentText = NSAttributedString(string: "秋のカフェ特集")
+        let second = NSExtensionItem()
+        second.attachments = [NSItemProvider(object: "📍喫茶ひばり\nhttps://vt.tiktok.com/Abcd/" as NSString)]
+        let input = await SharedInput.read([first, second])
+        #expect(input.link?.host == "vt.tiktok.com")
+        #expect(input.text == "秋のカフェ特集\n📍喫茶ひばり")
+        #expect(input.image == nil)
+        #expect(PostContext.markedSubject(input.text) == "喫茶ひばり")
+    }
+
+    @MainActor @Test func webLinkBeatsPreviewAndFileURLDoesNot() async throws {
+        let item = NSExtensionItem()
+        let image = NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.png.identifier)
+        item.attachments = [image, NSItemProvider(object: NSURL(fileURLWithPath: "/tmp/fixture.png"))]
+        let photo = await SharedInput.read([item])
+        #expect(photo.image != nil && photo.link == nil)
+        item.attachments = [image, NSItemProvider(object: try #require(NSURL(string: "https://x.com/example/status/123")))]
+        let link = await SharedInput.read([item])
+        #expect(link.image == nil && link.link?.host == "x.com")
+    }
+
+    @Test func captionAndScreenshotNoise() {
+        #expect(SharedInput.split("写真 https://localhost/a").link == nil)
+        #expect(PostContext.grounded("Cafe 星浜", in: ["ＣＡＦＥ・星浜がおすすめ"]))
+        #expect(!PostContext.grounded("架空のカフェ", in: ["東京カフェ巡り"]))
+        #expect(!PostContext.grounded("新宿に行く", in: ["新宿に行く"]))
+        #expect(PostContext.clean("Instagram").isEmpty)
+        #expect(PostContext.clean("投稿者 (@demo)").isEmpty)
+        #expect(PostContext.clean("投稿者 (@demo)\n喫茶青空") == "喫茶青空")
+        #expect(PostContext.clean("Log in to Instagram").isEmpty)
+        #expect(PostContext.clean("旅ノート on Instagram: “店名：東京喫茶”") == "店名：東京喫茶")
+        #expect(PostContext.markedSubject("店名：東京喫茶 #カフェ") == "東京喫茶")
+        #expect(PostContext.markedSubject("📍新宿店\n📍渋谷店") == nil)
+        #expect(ScreenshotCapture.titles(["フォロー", "海辺のカフェ", "海辺のカフェ", "秋の夜市"]) == ["海辺のカフェ", "秋の夜市"])
+    }
+}
+
+struct LinkIntentTests {
+    @Test func wishCanBeASkillOrOtherConcreteGoal() {
+        for (subject, intent) in [("英会話", WishDecision.Intent.learn), ("部屋の模様替え", .other)] {
+            let decision = WishDecision(subject: subject, title: subject, printedName: "", intent: intent)
+            #expect(decision.validForLink([subject]))
+            #expect(!decision.validForLink(["別の話題"]))
+        }
+        let unknown = WishDecision(subject: "英会話", title: "英会話", printedName: "", intent: .unknown)
+        #expect(!unknown.validForLink(["英会話"]))
+    }
+
+    @Test func linksRequireEvidenceForBothParts() {
+        let decision = WishDecision(subject: "ピザ", title: "石窯工房のピザ", printedName: "石窯工房", intent: .taste)
+        #expect(decision.validForLink(["店名：石窯工房", "名物はピザ"]))
+        #expect(!decision.validForLink(["ピザ"]))
+        #expect(!decision.validForLink(["石窯工房"]))
+        let invented = WishDecision(subject: "ピザ", title: "架空店のピザ", printedName: "", intent: .taste)
+        #expect(!invented.validForLink(["ピザ"]))
+        #expect(PostContext.soleSubject("店名：石窯工房\nピザ") == nil)
+    }
+
+    @Test func sameEvidenceProducesSameTitleAcrossInputs() throws {
+        let lines = ["店名：石窯工房", "ピザ"]
+        let image = ImageWish(lines: lines, labels: [:]).candidates(tags: Tags.defaults)
+        for source in [SourceType.instagram, .tiktok, .youtube, .x] {
+            let url = try #require(URL(string: "https://example.org/post"))
+            let link = LinkMetadata(resolvedURL: url, sourceType: source, placeName: "石窯工房")
+            let candidate = RuleBasedCandidate.make(metadata: link, memo: "", sharedText: lines.joined(separator: "\n"), allTags: Tags.defaults)
+            #expect(candidate.title == "石窯工房のピザ")
+            #expect(!candidate.shouldConfirm)
+            #expect(candidate.title == image.first?.title)
+            #expect(candidate.bestURL == url)
+        }
+    }
+
+    @Test func recipeBeatsVideoFormat() throws {
+        let url = try #require(URL(string: "https://youtube.com/shorts/AbC1D2E3f_4"))
+        let link = LinkMetadata(resolvedURL: url, sourceType: .youtube, title: "ピザの作り方")
+        let candidate = RuleBasedCandidate.make(metadata: link, memo: "", allTags: Tags.defaults)
+        #expect(candidate.title == "手作りピザ")
+        #expect(!candidate.shouldConfirm)
+        #expect(candidate.tags == ["food"])
+        #expect(candidate.bestURL == url)
+        for source in [SourceType.youtube, .web] {
+            let craft = LinkMetadata(resolvedURL: url, sourceType: source, title: "本棚の作り方")
+            #expect(RuleBasedCandidate.make(metadata: craft, memo: "", allTags: Tags.defaults).tags != ["food"])
+        }
+    }
+}
+
+struct SocialMetadataTests {
+    @MainActor @Test func usesExplicitVenueWithoutFetchingPage() async throws {
+        let link = try #require(URL(string: "https://www.instagram.com/reel/DEMO123/"))
+        let item = NSExtensionItem()
+        item.attributedTitle = NSAttributedString(string: "投稿者 (@demo)")
+        item.attributedContentText = NSAttributedString(string: "店名：喫茶ひばり\n" + link.absoluteString)
+        let input = await SharedInput.read([item])
+        #expect(input.text == "店名：喫茶ひばり")
+        let result = await CandidateGenerator.make(url: link, sharedText: input.text, existingTags: Tags.defaults)
+        #expect(result.title == "喫茶ひばり")
+        #expect(result.tags == ["food"])
+        #expect(result.bestURL == link)
+        #expect(!result.shouldConfirm)
+    }
+
+    @Test func normalizedPostRoutes() throws {
+        for raw in ["youtu.be/AbC1D2E3f_4?si=private", "www.youtube.com/shorts/AbC1D2E3f_4?feature=share",
+                    "m.youtube.com/watch?list=private&v=AbC1D2E3f_4&t=35"] {
+            let url = try #require(URL(string: "https://" + raw))
+            #expect(MetadataFetcher.publicPostURL(url)?.absoluteString == "https://www.youtube.com/watch?v=AbC1D2E3f_4")
+            #expect(MetadataFetcher.oEmbedURL(for: url)?.absoluteString.contains("private") == false)
+        }
+        for path in ["p/AbC123", "reel/AbC123", "reels/AbC123"] {
+            let url = try #require(URL(string: "https://www.instagram.com/\(path)/?igsh=private"))
+            #expect(MetadataFetcher.publicPostURL(url)?.query == nil)
+            #expect(MetadataFetcher.publicPostURL(url)?.lastPathComponent == "AbC123")
+            #expect(MetadataFetcher.oEmbedURL(for: url) == nil)
+        }
+        for raw in ["https://youtube.com.example.org/watch?v=AbC1D2E3f_4", "https://x.com/example",
+                    "https://www.instagram.com/accounts/login/", "https://www.tiktok.com/@user"] {
+            let url = try #require(URL(string: raw))
+            #expect(MetadataFetcher.publicPostURL(url) == nil)
+        }
+    }
+
+    @Test func postDataDoesNotIncludeAuthorOrFooter() throws {
+        let url = try #require(URL(string: "https://x.com/example/status/123/photo/1?s=20"))
+        #expect(MetadataFetcher.oEmbedURL(for: url)?.host == "publish.x.com")
+        let json = #"{"author_name":"投稿者","html":"<blockquote><p lang='ja'>星浜花火大会 &amp; 夜市</p>投稿者</blockquote><script>ignored</script>"}"#
+        let info = try #require(MetadataFetcher.parseOEmbed(Data(json.utf8), for: url))
+        #expect(info.description == "星浜花火大会 & 夜市")
+        #expect(info.title == nil)
+        let tt = try #require(URL(string: "https://www.tiktok.com/@demo/video/12345?is_from_webapp=1"))
+        #expect(MetadataFetcher.parseOEmbed(Data(#"{"title":"喫茶室の朝"}"#.utf8), for: tt)?.description == "喫茶室の朝")
+        let page = #"</head><script>{"itemStruct":{"id":"789","desc":"別の動画"},"itemStruct":{"id":"12345","desc":"店名：喫茶青空\n東京"}}</script>"#
+        #expect(MetadataFetcher.parseHead(page, baseURL: tt).description == "店名：喫茶青空\n東京")
+    }
+
+    @Test func instagramCardAndVideo() throws {
+        let url = try #require(URL(string: "https://www.instagram.com/reel/abc/"))
+        let html = #"<meta content="&#x661F;浜の夏 &amp; 夏祭り" name="twitter:description"><link rel="canonical" href="/accounts/login/"></head>"#
+        let head = MetadataFetcher.parseHead(html, baseURL: url)
+        #expect(head.description == "星浜の夏 & 夏祭り")
+        #expect(head.canonical == nil)
+        let video = try #require(URL(string: "https://youtu.be/AbC1D2E3f_4"))
+        #expect(MetadataFetcher.parseOEmbed(Data(#"{"title":"秋の京都"}"#.utf8), for: video)?.title == "秋の京都")
+    }
+}
+
+struct ImageWishTests {
+    @Test func directPhotoTitleUsesVisibleEvidence() {
+        let photo = ImageWish(lines: [], labels: [:])
+        let meal = WishDecision(subject: "ピザ", title: "ピザ", printedName: "", intent: .taste)
+        let choices = photo.photoCandidates(meal, tags: Tags.defaults)
+        #expect(choices.first?.title == "ピザ")
+        #expect(choices.first?.shouldConfirm == true)
+        let named = WishDecision(subject: "ピザ", title: "石窯工房のピザ", printedName: "石窯工房", intent: .taste)
+        #expect(photo.photoCandidates(named, tags: Tags.defaults).isEmpty)
+        let post = ImageWish(lines: ["石窯工房", "焼きたてピザ"], labels: [:])
+        #expect(post.photoCandidates(named, tags: Tags.defaults).first?.title == named.title)
+    }
+
+    @Test func directPhotoKeepsSubjectAndIntentSeparate() {
+        let photo = ImageWish(lines: [], labels: [:])
+        let recipe = WishDecision(subject: "ピザ", title: "手作りピザ", printedName: "", intent: .cook)
+        #expect(photo.photoCandidates(recipe, tags: Tags.defaults).first?.title == "手作りピザ")
+        let meal = WishDecision(subject: "ピザ", title: "焼きたてピザ", printedName: "", intent: .taste)
+        #expect(photo.photoCandidates(meal, tags: Tags.defaults).map(\.title) == ["焼きたてピザ", "手作りピザ"])
+        for subject in ["", "  ", "パスタ"] {
+            let mismatch = WishDecision(subject: subject, title: "手作りピザ", printedName: "", intent: .cook)
+            #expect(photo.photoCandidates(mismatch, tags: Tags.defaults).isEmpty)
+        }
+    }
+
+    @Test func directPhotoRejectsUnsupportedNamesAndSentences() {
+        let photo = ImageWish(lines: [], labels: [:])
+        for title in ["京都の清水寺", "美味しいピザを食べたい", "フォロー", ""] {
+            let answer = WishDecision(subject: title, title: title, printedName: "", intent: .visit)
+            #expect(photo.photoCandidates(answer, tags: Tags.defaults).isEmpty)
+        }
+    }
+
+    @MainActor @Test(.enabled(if: ImageWish.directAvailable))
+    func compareOnDeviceImageRoutes() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1400), format: format)
+        let cases = [("星浜花火大会", "星浜花火大会"), ("石窯工房\n名物のピザ", "石窯工房のピザ"),
+                     ("ピザのレシピ\n材料 小麦粉、チーズ\n作り方 生地を焼く", "手作りピザ")]
+        var directResults = 0
+        for round in 0..<3 {
+            for (index, pair) in cases.enumerated() {
+                let image = try #require(renderer.image { context in
+                    UIColor.white.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 900, height: 1400))
+                    (pair.0 as NSString).draw(at: CGPoint(x: 60, y: 350),
+                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 60), .foregroundColor: UIColor.black])
+                }.cgImage)
+                let modes: [ScreenshotCapture.Mode] = (index + round).isMultiple(of: 2)
+                    ? [.direct, .legacy] : [.legacy, .direct]
+                for mode in modes {
+                    let start = ContinuousClock.now
+                    let answer = await ScreenshotCapture.analyze(image, tags: Tags.defaults, mode: mode)
+                    let elapsed = start.duration(to: .now)
+                    if mode == .direct && !answer.isEmpty { directResults += 1 }
+                    print("image benchmark", round, index, mode, elapsed, "exact", answer.first?.title == pair.1,
+                          "empty", answer.isEmpty)
+                }
+            }
+        }
+        #expect(directResults > 0)
+    }
+
+    private func suggestions(_ lines: [String], labels: [String: Float] = ["pizza": 0.83],
+                             model: ImageWish.Reading? = nil) -> [ItemCandidate] {
+        ImageWish(lines: lines, labels: labels).candidates(tags: Tags.defaults, model: model)
+    }
+
+    @Test func sameDishDifferentReasonsToSave() {
+        let plain = suggestions([])
+        #expect(plain.first?.title == "ピザ")
+        #expect(plain.first?.tags == ["food"])
+        #expect(plain.contains { $0.title == "手作りピザ" })
+        let recipe = suggestions(["フォロー中", "おうちピザの作り方", "材料 2人分"])
+        #expect(recipe.first?.title == "手作りピザ")
+        let restaurant = suggestions(["店名：窯焼き工房", "ランチ"])
+        #expect(restaurant.first?.title == "窯焼き工房のピザ")
+        #expect(restaurant.first?.tags == ["food"])
+        #expect(suggestions(["店名：石窯工房", "ランチのピザ"]).first?.title == "石窯工房のピザ")
+    }
+
+    @Test func appearanceCannotInventPlaceOrPerson() {
+        let coast = suggestions([], labels: ["ocean": 0.66, "sky": 0.99])
+        #expect(coast.first?.title == "海辺の散歩")
+        #expect(coast.first?.tags.contains("travel") == true)
+        #expect(suggestions([], labels: ["adult": 0.99, "beach": 0.12]).isEmpty)
+        let falseName = ImageWish.Reading(subject: "架空レストラン", detail: "マルゲリータ", intent: .taste)
+        #expect(suggestions(["フォロー"], model: falseName).first?.title == "ピザ")
+    }
+
+    @Test func groundedLocationAndSeason() {
+        let reading = ImageWish.Reading(subject: "嵐山", detail: "", intent: .visit)
+        let options = suggestions(["京都・嵐山", "秋の紅葉"], labels: ["forest": 0.7], model: reading)
+        #expect(options.first?.title == "嵐山の紅葉")
+        #expect(options.first?.seasons == [.season(.fall)])
+        #expect(options.allSatisfy { $0.title.count <= 30 && $0.tags.count <= 3 && !$0.title.hasSuffix("たい") })
+    }
+
+    @Test func menuAndVenueCanBothMatter() {
+        let reading = ImageWish.Reading(subject: "喫茶つばき", detail: "自家製プリン", intent: .taste)
+        let options = suggestions(["喫茶つばき", "自家製プリンがおすすめ"], labels: [:], model: reading)
+        #expect(options.first?.title == "喫茶つばきの自家製プリン")
+        #expect(options.contains { $0.title == "喫茶つばき" })
     }
 }
 

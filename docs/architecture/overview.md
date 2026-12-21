@@ -6,7 +6,7 @@
 
 > 前提知識：[コアコンセプト](../philosophy/01-コアコンセプト.md)（何のためか）、
 > [設計原則](../philosophy/02-設計原則.md)（守るべき核）。データモデルの詳細は
-> [data-model.md](data-model.md)、URL取り込みは [capture-pipeline.md](capture-pipeline.md)。
+> [data-model.md](data-model.md)、URL・画像取り込みは [capture-pipeline.md](capture-pipeline.md)。
 
 ## 全体像：単一の観測可能ストア（per-screen MVVM ではない）
 
@@ -93,7 +93,7 @@ Firebase をリンクするのは本体だけ（`ANALYTICS_FIREBASE`）。拡張
 | `Theme.swift` | デザイントークン（色/フォント/影/`glass`/`Haptics`） |
 | `Components.swift` | アプリ内再利用ビュー（チップ/ピル/トースト/選択○ 等） |
 | `ItemForm.swift` | **アプリと拡張が共有する**追加フォーム（＋`FlowLayout`/`SectionLabel`） |
-| `Capture/` | URL→候補パイプライン（[詳細](capture-pipeline.md)） |
+| `Capture/` | URL・画像→候補パイプライン（[詳細](capture-pipeline.md)） |
 | `ProStore.swift` / `PaywallView.swift` | StoreKit2 の Pro（v1.0 は無効。[ADR 0005](../decisions/0005-v1無料とPro無効フラグ.md)） |
 | `WidgetExtension/` | ホーム/ロック画面ウィジェット（`WishesWidget`/`WishesProvider`/`WishesWidgetView`）。`SharedStore.snapshot()`＋`TimingEngine` で提案表示。表示中の wish へ `WishLink` でディープリンク |
 
