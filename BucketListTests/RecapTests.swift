@@ -482,4 +482,91 @@ struct RecapTests {
         #expect(muted.url == muted.silentURL)
         #expect(try Data(contentsOf: muted.url) == Data(contentsOf: changed.silentURL))
     }
+
+    @Test func customCoversAreIndependentAndResettable() {
+        let library = Recap([wish(1)])
+        var draft = RecapDraft()
+        let base = draft.film(from: library)
+        for style in Recap.Style.allCases {
+            draft.style = style
+            #expect(draft.coverTitle.isEmpty)
+            draft.coverTitle = "  夏の\n思い出 " + style.rawValue
+            let film = draft.film(from: library)
+            #expect(film.coverTitle == "夏の 思い出 " + style.rawValue)
+            #expect(film.posterKey == base.posterKey)
+        }
+        draft.style = .album
+        #expect(draft.film(from: library).coverTitle == "夏の 思い出 アルバム")
+        draft.coverTitle = String(repeating: "🌻", count: 23)
+        #expect(draft.coverTitle.count == RecapDraft.titleLimit)
+        draft.coverTitle = " "
+        #expect(draft.film(from: library) == base)
+        draft.coverTitle = draft.style.defaultTitle
+        #expect(draft.film(from: library) == base)
+    }
+
+    @Test func movieIdentityIncludesPhotoRevisionAndVisibleContent() throws {
+        var film = Recap([wish(1, media: "private")])
+        film.periodTotal = 50
+        func key(_ film: Recap) -> String? { RecapCache.fingerprint(film, revisions: ["private":"one"]) }
+        let initial = try #require(key(film))
+        #expect(!initial.contains("private"))
+        #expect(RecapCache.fingerprint(film, revisions: [:]) == nil)
+        #expect(RecapCache.fingerprint(film, revisions: ["private":"two"]) != initial)
+        film.song = .silent
+        #expect(key(film) == initial)
+        film.coverTitle = "ふたりの夏"
+        #expect(key(film) != initial)
+        film.coverTitle = ""
+        film.periodTotal = 51
+        #expect(key(film) != initial)
+        film.periodTotal = 50
+        film.titles = false
+        #expect(key(film) != initial)
+        film.titles = true
+        film.style = .calendar
+        #expect(key(film) != initial)
+    }
+
+    @Test func cachedMovieSurvivesPreviewAndExpiresWithoutBreakingShares() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RecapCache(root: root, capacity: 1)
+        let film = Recap([wish(1)])
+        let source = try await RecapMovie.render(film) { _ in }
+        await cache.save(source, key: "one", song: film.song)
+        source.remove()
+        let reopened = RecapCache(root: root, capacity: 1)
+        let hit = try #require(await reopened.lookup("one", song: film.song))
+        #expect(hit.hasSoundtrack)
+        let other = try #require(await reopened.lookup("one", song: .together))
+        #expect(!other.hasSoundtrack)
+        await reopened.save(hit, key: "two", song: film.song)
+        #expect(await reopened.lookup("one", song: film.song) == nil)
+        #expect(await reopened.lookup("two", song: .silent)?.hasSoundtrack == false)
+        await reopened.prune(now: Date().addingTimeInterval(86401))
+        #expect(await reopened.lookup("two", song: film.song) == nil)
+        let audio = try await AVURLAsset(url: hit.url).loadTracks(withMediaType: .audio)
+        #expect(audio.count == 1)
+        #expect(try Data(contentsOf: other.url) == Data(contentsOf: hit.silentURL))
+        await RecapCache(root: root, byteLimit: 1).save(hit, key: "big", song: film.song)
+        #expect(await reopened.lookup("big", song: film.song) == nil)
+    }
+
+    @Test func cacheRejectsFallbacksAndTruncatedFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RecapCache(root: root)
+        for (missing, still, degraded) in [(1,0,false), (0,1,false), (0,0,true), (0,0,false)] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let movie = RecapMovie.Result(url: url, silentURL: url, missing: missing, stillVideos: still, degraded: degraded)
+            try Data([1,2,3]).write(to: url)
+            await cache.save(movie, key: "key", song: .silent)
+            if movie.cacheable {
+                #expect(await cache.lookup("key", song: .silent) != nil)
+                try Data([1]).write(to: url)
+            }
+            #expect(await cache.lookup("key", song: .silent) == nil)
+        }
+    }
 }

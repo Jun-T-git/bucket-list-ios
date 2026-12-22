@@ -1,3 +1,5 @@
+import Photos
+import CryptoKit
 import AVFoundation
 import CoreImage
 import UIKit
@@ -27,7 +29,8 @@ enum RecapTiming {
 
 enum RecapMovie {
     final class Result {
-        init(url: URL, silentURL: URL, missing: Int, stillVideos: Int) {
+        init(url: URL, silentURL: URL, missing: Int, stillVideos: Int, degraded: Bool = false) {
+            self.cacheable = !degraded && missing == 0 && stillVideos == 0
             self.url = url
             self.silentURL = silentURL
             self.missing = missing
@@ -38,6 +41,7 @@ enum RecapMovie {
         // Keep the original video-only render for sharing without the soundtrack.
         let silentURL: URL
         var hasSoundtrack: Bool { url != silentURL }
+        let cacheable: Bool
         let missing: Int
         let stillVideos: Int
         func remove() {
@@ -61,6 +65,19 @@ enum RecapMovie {
         }
     }()
 
+    static func previewLinks(raw: URL, scored: URL?) throws -> Result {
+        _ = prepareFolder
+        let files = FileManager.default
+        try files.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        let base = outputFolder.appendingPathComponent("Wishes-\(UUID())")
+        let silent = base.appendingPathExtension("mp4")
+        let final = scored == nil ? silent : base.appendingPathExtension("music.mp4")
+        let result = Result(url: final, silentURL: silent, missing: 0, stillVideos: 0)
+        try files.linkItem(at: raw, to: silent)
+        if let scored { try files.linkItem(at: scored, to: final) }
+        return result
+    }
+
     // A hard link lets each preview own its lifetime without duplicating the
     // source video, even if a share sheet still has the previous preview open.
     static func rescore(_ source: Result, song: Recap.Song) async throws -> Result {
@@ -82,6 +99,7 @@ enum RecapMovie {
         let music = film.song != .silent
         var thumbnails = [Int: UIImage]()
         var items = [BucketItem]()
+        var degraded = false
         var videos = Set<Int>()
         for (offset, item) in film.items.enumerated() {
             await progress(0.1 * Double(offset) / Double(film.items.count))
@@ -91,6 +109,7 @@ enum RecapMovie {
                 thumbnails[item.id] = image
                 if asset.mediaType == .video { videos.insert(item.id) }
             }
+            if item.memoryID != nil && thumbnails[item.id] == nil { degraded = true }
             let needsImage = film.mediaOnly || !film.titles
             if !needsImage || thumbnails[item.id] != nil { items.append(item) }
         }
@@ -141,7 +160,7 @@ enum RecapMovie {
         switch film.style {
         case .album, .path: pages = nil
         case .scrapbook, .calendar, .gallery:
-            pages = RecapPages(style: film.style, items: items, thumbnails: thumbnails, titles: film.titles, dates: dates, caption: caption)
+            pages = RecapPages(style: film.style, items: items, thumbnails: thumbnails, titles: film.titles, dates: dates, caption: caption, coverTitle: film.coverTitle)
         }
         let plan = RecapTiming.plan(items.map { item in
             if thumbnails[item.id] == nil { return .words }
@@ -183,13 +202,14 @@ enum RecapMovie {
                 }
             }
             if let item, still == nil, let small = thumbnails[item.id] {
+                degraded = true
                 still = CIImage(image: small, options: [.applyOrientationProperty: true])
             }
             if item?.memoryID != nil && still == nil { missing += 1 }
             let motion = video != nil
             let area = viewport(film.style, index: index, image: still)
             var pageImage: UIImage?
-            let overlay = pages == nil ? artwork(style: film.style, dates: dates, caption: caption, item: item, index: index, count: items.count,
+            let overlay = pages == nil ? artwork(style: film.style, dates: dates, caption: caption, coverTitle: film.coverTitle, item: item, index: index, count: items.count,
                                   hasMedia: still != nil, full: still != nil && area == canvas, titles: film.titles, gallery: gallery) : nil
             let background = backdrop(film.style)
             for frame in 0..<frames {
@@ -282,7 +302,7 @@ enum RecapMovie {
         try Task.checkCancellation()
         await progress(1)
         success = true
-        return Result(url: final, silentURL: raw, missing: missing, stillVideos: stillVideos)
+        return Result(url: final, silentURL: raw, missing: missing, stillVideos: stillVideos, degraded: degraded)
     }
 
     // Geometry is in 720-point portrait space, rendered at 1.5x.
@@ -300,7 +320,7 @@ enum RecapMovie {
         return CIImage(color: color).cropped(to: canvas)
     }
 
-    private static func artwork(style: Recap.Style, dates: String, caption: String = "", item: BucketItem?, index: Int,
+    private static func artwork(style: Recap.Style, dates: String, caption: String = "", coverTitle: String = "", item: BucketItem?, index: Int,
                                 count: Int, hasMedia: Bool, full: Bool, titles: Bool, gallery: [UIImage]) -> CIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.5
@@ -366,8 +386,12 @@ enum RecapMovie {
                     }
                 }
                 let y: CGFloat = !gallery.isEmpty ? 770 : 521
-                text(end ? "Wishes" : (style == .path ? "Along the way" : "Little moments"),
-                     y: y, size: 78, face: "Baskerville-Italic", spacing: 0)
+                if cover && !coverTitle.isEmpty {
+                    drawCoverTitle(coverTitle, center: CGPoint(x: 360, y: y + 44), width: 590,
+                                   height: 96, maximum: 74, color: color)
+                } else {
+                    text(end ? "Wishes" : style.defaultTitle, y: y, size: 78, face: "Baskerville-Italic", spacing: 0)
+                }
                 text(end ? caption : dates, y: y+107, size: 23, spacing: 3)
                 if cover { text("W I S H E S", y: 197, size: 18, spacing: 5) }
                 if end { text(dates, y: y+159, size: 18, spacing: 3) }
@@ -518,6 +542,30 @@ enum RecapMovie {
     }
 }
 
+// Fit the actual glyphs, including Japanese and emoji, inside each cover's safe area.
+private func drawCoverTitle(_ title: String, center: CGPoint, width: CGFloat, height: CGFloat,
+                            maximum: CGFloat, color: UIColor) {
+    let p = NSMutableParagraphStyle()
+    p.alignment = .center
+    p.lineBreakMode = .byCharWrapping
+    let face = title.unicodeScalars.allSatisfy { $0.isASCII } ? "Baskerville-Italic" : "HiraMinProN-W3"
+    let text = title as NSString
+    for size in stride(from: maximum, through: 10, by: -2) {
+        let font = UIFont(name: face, size: size) ?? .systemFont(ofSize: size)
+        let attr: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: p]
+        // Short headings read better on one line than with a single orphaned glyph.
+        if title.count <= 12 && size > 12 && text.size(withAttributes: attr).width > width { continue }
+        let bounds = text.boundingRect(with: CGSize(width: width, height: 1000),
+                                       options: .usesLineFragmentOrigin, attributes: attr, context: nil)
+        let h = ceil(bounds.height) + 1
+        if h <= height && h <= ceil(font.lineHeight) * 2 + 2 || size <= 11 {
+            text.draw(with: CGRect(x: center.x - width / 2, y: center.y - h / 2, width: width, height: h),
+                      options: .usesLineFragmentOrigin, attributes: attr, context: nil)
+            return
+        }
+    }
+}
+
 // Artwork uses a 720 × 1280 canvas, with a bottom-left origin. Flip only UIKit
 // drawing operations so photos (including their EXIF orientation) and type stay upright.
 private struct RecapPages {
@@ -527,6 +575,7 @@ private struct RecapPages {
     let titles: Bool
     let dates: String
     var caption = ""
+    var coverTitle = ""
     let calendar = Calendar(identifier: .gregorian)
     private typealias D = CGFloat
     private let ink = UIColor(red: 0.065, green: 0.13, blue: 0.105, alpha: 1)
@@ -577,6 +626,13 @@ private struct RecapPages {
             "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
             "November", "December",
         ]
+        func title(_ x: D, _ y: D, _ width: D, _ height: D, _ size: D) {
+            c.saveGState()
+            c.translateBy(x: x, y: y)
+            c.scaleBy(x: 1, y: -1)
+            drawCoverTitle(coverTitle, center: .zero, width: width, height: height, maximum: size, color: ink)
+            c.restoreGState()
+        }
         func fill(_ r: CGRect, _ col: UIColor) {
             c.setFillColor(col.cgColor)
             c.fill(r)
@@ -835,7 +891,8 @@ private struct RecapPages {
                 c.rotate(by: 0.069)
                 shadow()
                 fill(CGRect(x: -209, y: -47, width: 418, height: 94), cream)
-                label("わたしの叶えたこと", 0, 0, 30, jp, ink, 3)
+                if coverTitle.isEmpty { label(style.defaultTitle, 0, 0, 30, jp, ink, 3) }
+                else { title(0, 0, 386, 80, 32) }
                 c.restoreGState()
                 fill(
                     CGRect(x: -200, y: -100, width: 1200, height: 1600),
@@ -869,7 +926,8 @@ private struct RecapPages {
                     let years = dates.split(separator: "–").map { $0.trimmingCharacters(in: .whitespaces).prefix(4) }
                     let year = Set(years).count == 1 ? String(years[0]) : "Calendar"
                     label(n == 0 ? year : "Wishes", 360, 385, n == 0 && year.count == 4 ? 156 : 115, italic, ink)
-                    label(n == 0 ? "思い出のカレンダー" : caption, 360, 260, 28, jp, ink, 3)
+                    if n == 0 && !coverTitle.isEmpty { title(360, 260, 610, 76, 32) }
+                    else { label(n == 0 ? style.defaultTitle : caption, 360, 260, 28, jp, ink, 3) }
                     label(dates, 360, 166, 21, mono, ink, 2)
                     if n == end { orbit(360, 166, dates.count > 8 ? 190 : 86, 32, orange, ease((t - 0.25) * 3)) }
                 } else if let date = items[n - 1].doneAt {
@@ -971,15 +1029,21 @@ private struct RecapPages {
                 return CGRect(x: 10 + 354 * cells[k].0, y: 13 + 421 * cells[k].1, width: 346, height: 412)
             }
             if count > 5 {
-                label(j == end ? "Wishes" : "A little gallery", 360, (j == end ? 1217 : 1187) - (dates.isEmpty ? 20 : 0), 66, italic, ink)
+                let y: D = (j == end ? 1217 : 1187) - (dates.isEmpty ? 20 : 0)
+                if j != end && !coverTitle.isEmpty { title(360, y, 640, 90, 62) }
+                else { label(j == end ? "Wishes" : style.defaultTitle, 360, y, 66, italic, ink) }
                 if j == end { label(dates, 360, 1103, 16, mono, ink, 1) }
                 label(j == end ? caption : dates, 360, j == end ? (dates.isEmpty ? 1122 : 1147) : 1120, 19, j == end ? jp : mono, ink, 1)
             } else {
                 let x: D = count <= 2 ? 360 : 183
                 let y: D = (count == 3 ? 957 : 1061) - (dates.isEmpty ? 30 : 0)
                 label("W I S H E S", x, y + 98, 13, sans, ink, 2)
-                label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
-                label(j == end ? caption : "gallery", x, y - 38, j == end ? 17 : 68, j == end ? jp : italic, ink, width: 324, lines: 2)
+                if j != end && !coverTitle.isEmpty {
+                    title(x, y, count <= 2 ? 610 : 318, 146, 60)
+                } else {
+                    label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
+                    label(j == end ? caption : "gallery", x, y - 38, j == end ? 17 : 68, j == end ? jp : italic, ink, width: 324, lines: 2)
+                }
                 label(dates, x, y - 121, 15, mono, ink, 1, width: 324)
             }
             let time = D(j) + t
@@ -1005,5 +1069,130 @@ private struct RecapPages {
                 c.restoreGState()
             }
         }
+    }
+}
+
+// Keep only completed local renders. A preview gets private links so evictions
+// never remove a URL being played, saved, or handed to a share extension.
+actor RecapCache {
+    static let shared = RecapCache(root: FileManager.default.temporaryDirectory
+        .appendingPathComponent("WishesRecapCache", isDirectory: true))
+    private let root: URL
+    private let files = FileManager.default
+    private let capacity: Int
+    private let byteLimit: Int
+    init(root: URL, capacity: Int = 3, byteLimit: Int = 160 * 1024 * 1024) {
+        self.root = root
+        self.capacity = capacity
+        self.byteLimit = byteLimit
+    }
+
+    // Never use an identifier alone as proof that Photos still allows access.
+    func key(for film: Recap) -> String? {
+        let ids = Set(film.items.compactMap(\.memoryID))
+        var revisions = [String: String]()
+        if !ids.isEmpty {
+            guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)) else { return nil }
+            let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+            guard assets.count == ids.count else { return nil }
+            assets.enumerateObjects { asset, _, _ in
+                let stamp = asset.modificationDate?.timeIntervalSinceReferenceDate.bitPattern ?? 0
+                revisions[asset.localIdentifier] = "\(stamp)/\(asset.pixelWidth)/\(asset.pixelHeight)/\(asset.duration)"
+            }
+        }
+        return Self.fingerprint(film, revisions: revisions)
+    }
+
+    static func fingerprint(_ film: Recap, revisions: [String: String]) -> String? {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        var parts = [build, TimeZone.current.identifier, Locale.current.identifier, film.style.rawValue,
+                     film.dates(for: film.style), film.caption, film.coverTitle, String(film.titles), String(film.mediaOnly)]
+        for item in film.items {
+            guard let date = item.doneAt else { return nil }
+            let id = item.memoryID ?? ""
+            if item.memoryID != nil && revisions[id] == nil { return nil }
+            parts += [String(item.id), item.title, String(date.timeIntervalSinceReferenceDate.bitPattern),
+                      String(item.calendarDay ?? 0), id, revisions[id] ?? ""]
+        }
+        guard let data = try? JSONEncoder().encode(parts) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func entries() -> [URL] {
+        (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    // Write the receipt last. A crash midway through linking a pair is a miss.
+    private struct Receipt: Codable {
+        var touched = Date()
+        let sizes: [String: Int]
+
+        func write(to folder: URL) throws {
+            try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("receipt"), options: .atomic)
+        }
+    }
+
+    private func size(_ url: URL) -> Int {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
+
+    private func receipt(_ folder: URL) -> Receipt? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("receipt")),
+              let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
+              receipt.sizes["silent.mp4"] != nil,
+              receipt.sizes.allSatisfy({ $1 > 0 && size(folder.appendingPathComponent($0)) == $1 })
+        else { return nil }
+        return receipt
+    }
+
+    func prune(now: Date = Date()) {
+        let ordered = entries().compactMap { url -> (URL, Receipt)? in
+            guard let info = receipt(url), (0...86400).contains(now.timeIntervalSince(info.touched)) else {
+                try? files.removeItem(at: url)
+                return nil
+            }
+            return (url, info)
+        }.sorted { $0.1.touched > $1.1.touched }
+        var used = 0, count = 0
+        for (url, info) in ordered {
+            let bytes = info.sizes.values.reduce(0, +)
+            if count >= capacity || bytes > byteLimit - used {
+                try? files.removeItem(at: url)
+            } else {
+                used += bytes
+                count += 1
+            }
+        }
+    }
+
+    func save(_ movie: RecapMovie.Result, key: String, song: Recap.Song) {
+        guard !Task.isCancelled, movie.cacheable,
+              movie.hasSoundtrack == (song != .silent) else { return }
+        let folder = root.appendingPathComponent(key)
+        do {
+            if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try files.linkItem(at: movie.silentURL, to: folder.appendingPathComponent("silent.mp4"))
+            var sizes = ["silent.mp4": size(movie.silentURL)]
+            if movie.hasSoundtrack {
+                sizes[song.rawValue + ".mp4"] = size(movie.url)
+                try files.linkItem(at: movie.url, to: folder.appendingPathComponent(song.rawValue + ".mp4"))
+            }
+            try Receipt(sizes: sizes).write(to: folder)
+        } catch { try? files.removeItem(at: folder) }
+        prune()
+    }
+
+    func lookup(_ key: String, song: Recap.Song) -> RecapMovie.Result? {
+        prune()
+        let folder = root.appendingPathComponent(key)
+        let raw = folder.appendingPathComponent("silent.mp4")
+        let scored = folder.appendingPathComponent(song.rawValue + ".mp4")
+        guard var info = receipt(folder) else { return nil }
+        let audio = song != .silent && files.fileExists(atPath: scored.path) ? scored : nil
+        guard let result = try? RecapMovie.previewLinks(raw: raw, scored: audio) else { return nil }
+        info.touched = Date()
+        try? info.write(to: folder)
+        return result
     }
 }

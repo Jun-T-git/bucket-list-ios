@@ -6,6 +6,15 @@ struct Recap: Equatable {
     enum Style: String, CaseIterable {
         case album = "アルバム", scrapbook = "スクラップブック", calendar = "カレンダー"
         case path = "タイムライン", gallery = "ギャラリー"
+        var defaultTitle: String {
+            switch self {
+            case .album: return "Little moments"
+            case .scrapbook: return "わたしの叶えたこと"
+            case .calendar: return "思い出のカレンダー"
+            case .path: return "Along the way"
+            case .gallery: return "A little gallery"
+            }
+        }
         var datesOptional: Bool { self != .calendar && self != .path }
         var icon: String {
             switch self {
@@ -36,6 +45,7 @@ struct Recap: Equatable {
     var titles = true
     var showsDates = false
     var mediaOnly = false
+    var coverTitle = ""
     var periodLabel: String?
     var periodTotal: Int?
     var showsTotal = true
@@ -64,6 +74,7 @@ struct Recap: Equatable {
         var key = self
         key.song = .silent
         key.style = .album
+        key.coverTitle = ""
         return key
     }
 
@@ -111,6 +122,15 @@ struct Recap: Equatable {
 
 // Keep the edit with the report session. No asset copies or new records in persistent storage.
 struct RecapDraft: Equatable {
+    static let titleLimit = 20
+    private var coverTitles: [Recap.Style: String] = [:]
+    var coverTitle: String {
+        get { coverTitles[style] ?? "" }
+        set {
+            let title = String(newValue.map { $0.isNewline ? " " : $0 }.prefix(Self.titleLimit))
+            coverTitles[style] = title.isEmpty ? nil : title
+        }
+    }
     var mode = Recap.Mode.auto
     var manual = Set<Int>()
     var hasManual = false
@@ -157,6 +177,8 @@ struct RecapDraft: Equatable {
             film.periodLabel = all.range
         }
         film.style = style
+        let title = coverTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        film.coverTitle = title == style.defaultTitle ? "" : title
         film.song = song
         film.titles = titles
         film.showsDates = showsDates
@@ -194,34 +216,62 @@ struct RecapDraft: Equatable {
     private var job: Task<Void, Never>?
     private var token = UUID()
 
+    private let cache: RecapCache
+    private var currentKey: String?
+
+    init(cache: RecapCache = .shared) {
+        self.cache = cache
+        Task { await cache.prune() }
+    }
+
     func prepare(_ film: Recap, force: Bool = false) {
         if !force && current == film {
             if job != nil { return }
             if let result, FileManager.default.fileExists(atPath: result.url.path),
                FileManager.default.fileExists(atPath: result.silentURL.path) { return }
         }
-        let reusable = result.flatMap { previous in
-            !force && current?.visualTrack == film.visualTrack && previous.missing == 0
-                && FileManager.default.fileExists(atPath: previous.silentURL.path) ? previous : nil
-        }
+        let previous = !force && current?.visualTrack == film.visualTrack ? result : nil
+        let previousKey = currentKey
         reset()
         guard !film.items.isEmpty else { return }
         current = film
         let key = token
+        let cache = self.cache
         job = Task { [weak self] in
             defer { if self?.token == key { self?.job = nil } }
             do {
-                try await Task.sleep(nanoseconds: 240_000_000)
+                let stamp = await cache.key(for: film)
+                try Task.checkCancellation()
+                var source: RecapMovie.Result?
+                if let stamp, !force {
+                    if stamp == previousKey, let previous,
+                       FileManager.default.fileExists(atPath: previous.silentURL.path) {
+                        source = previous
+                    } else {
+                        source = await cache.lookup(stamp, song: film.song)
+                    }
+                }
+                try Task.checkCancellation()
                 let output: RecapMovie.Result
-                if let reusable {
-                    if self?.token == key { self?.progress = 0.95 }
-                    output = try await RecapMovie.rescore(reusable, song: film.song)
+                if let source, source !== previous, source.hasSoundtrack || film.song == .silent {
+                    output = source
                 } else {
-                    output = try await RecapMovie.render(film) { [weak self] value in
-                        if self?.token == key { self?.progress = value }
+                    if let source {
+                        self?.progress = 0.95
+                        output = try await RecapMovie.rescore(source, song: film.song)
+                    } else {
+                        try await Task.sleep(for: .milliseconds(240))
+                        output = try await RecapMovie.render(film) { [weak self] value in
+                            if self?.token == key { self?.progress = value }
+                        }
+                    }
+                    if let stamp, output.cacheable {
+                        guard await cache.key(for: film) == stamp else { throw RecapMovie.Unavailable() }
+                        await cache.save(output, key: stamp, song: film.song)
                     }
                 }
                 guard let self, self.token == key, !Task.isCancelled else { output.remove(); return }
+                self.currentKey = output.cacheable ? stamp : nil
                 self.progress = 1
                 self.result = output
             } catch {
@@ -248,6 +298,7 @@ struct RecapDraft: Equatable {
         progress = 0
         error = nil
         current = nil
+        currentKey = nil
     }
     deinit { job?.cancel() }
 }
@@ -530,6 +581,20 @@ private struct RecapStudio: View {
                     }.textCase(nil)
                 }
                 Section {
+                    HStack {
+                        TextField(draft.style.defaultTitle, text: $draft.coverTitle)
+                            .accessibilityLabel("表紙のタイトル")
+                            .submitLabel(.done)
+                        if !draft.coverTitle.isEmpty {
+                            Text("\(draft.coverTitle.count)/\(RecapDraft.titleLimit)")
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            Button { draft.coverTitle = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }.buttonStyle(.borderless).accessibilityLabel("元のタイトルに戻す")
+                        }
+                    }
+                } header: { Text("表紙のタイトル") }
+                Section {
                     soundtrack()
                     if draft.style.datesOptional {
                         Toggle(isOn: $draft.showsDates) { Label("年月を表示", systemImage: "calendar") }
@@ -537,6 +602,7 @@ private struct RecapStudio: View {
                     Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .listSectionSpacing(16)
             .scrollContentBackground(.hidden).background(Theme.Color.paper1)
             .navigationTitle("ムービーを編集").navigationBarTitleDisplayMode(.inline)
@@ -615,6 +681,9 @@ private struct MoviePreview: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
+    // Keep share URLs alive while another app is foregrounded, but revalidate
+    // Photos before allowing this preview to play or export again.
+    @State private var backgroundMovie: RecapMovie.Result?
     @State private var player: AVPlayer?
     @State private var saved = false
     @State private var saving = false
@@ -733,6 +802,7 @@ private struct MoviePreview: View {
         .onChange(of: film, initial: true) { _, film in engine.prepare(film) }
         .onChange(of: engine.result?.url, initial: true) { _, url in
             player?.pause()
+            if url != nil { backgroundMovie = nil }
             player = url.map { AVPlayer(url: $0) }
             saved = false
             ended = false
@@ -740,8 +810,11 @@ private struct MoviePreview: View {
         }
         .onChange(of: phase) { _, next in
             if next != .active { player?.pause() }
-            if next == .background && engine.result == nil { engine.reset() }
-            if next == .active && engine.result == nil && engine.error == nil { engine.prepare(film) }
+            if next == .background {
+                backgroundMovie = engine.result
+                engine.reset()
+            }
+            if next == .active && engine.error == nil { engine.prepare(film) }
         }
         .onDisappear {
             player?.pause()
