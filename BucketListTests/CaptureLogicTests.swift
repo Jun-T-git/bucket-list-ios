@@ -817,3 +817,52 @@ struct QuotedSubjectTests {
         #expect(!ImageWish.canPair("焼き菓子", with: "投稿アカウント"))
     }
 }
+
+struct WebSubjectTests {
+    @Test func japaneseLegacyPageWithIncompleteTail() throws {
+        let page = "<meta charset=Shift_JIS><title>温泉宿</title>あ"
+        let bytes = try #require(page.data(using: .shiftJIS))
+        #expect(MetadataFetcher.webPage(bytes.dropLast(), charset: nil).contains("温泉宿"))
+        let euc = try #require("季節の果物".data(using: .japaneseEUC))
+        #expect(MetadataFetcher.webPage(euc, charset: "EUC-JP") == "季節の果物")
+    }
+
+    @Test func subjectFromGraphRequiresHeadingAndRejectsLists() {
+        let first = #"{"@type":"Product","name":"白いスピーカー"}"#
+        let second = #"{"@type":"Product","name":"黒いスピーカー"}"#
+        func extract(_ body: String) -> String? {
+            let html = "<script type='application/ld+json'>" + body + "</script>"
+            return MetadataFetcher.pageSubject(html, title:"白いスピーカー・黒いスピーカー")?.name
+        }
+        #expect(extract("{\"@graph\":[\(first)]}") == "白いスピーカー")
+        #expect(extract("{\"mainEntity\":\(first)}") == "白いスピーカー")
+        #expect(extract("[\(first),\(second)]") == nil)
+        #expect(extract("{\"itemListElement\":[\(first)]}") == nil)
+        #expect(extract(#"{"@type":"Product","name":"別の商品"}"#) == nil)
+        #expect(extract("not JSON") == nil)
+    }
+
+    @MainActor @Test func unambiguousSubjectAvoidsPublisher() {
+        let url = URL(string:"https://example.org/p")!
+        var md = LinkMetadata(resolvedURL:url, sourceType:.web, title:"空色の花瓶｜器の通販", siteName:"器の通販")
+        md.subject = PageSubject(name:"空色の花瓶",tag:"shopping")
+        #expect(CandidateGenerator.pageTitle(md)?.name == "空色の花瓶")
+        md.sourceType = .instagram
+        #expect(CandidateGenerator.pageTitle(md) == nil)
+    }
+
+    @MainActor @Test func openingHoursAreNotTheVenue() {
+        let md = LinkMetadata(resolvedURL: URL(string: "https://example.org/hours")!, sourceType: .web,
+                              title: "営業時間｜森のホテル", description: "営業時間の案内", siteName: "森のホテル")
+        #expect(CandidateGenerator.pageTitle(md) == nil)
+    }
+
+    @Test func specificVisualBreaksCategoryTies() {
+        func title(_ labels: [String:Float]) -> String? { ImageWish(lines:[],labels:labels).visual?.subject }
+        #expect(title(["ice_cream":0.85,"dessert":0.85]) == "アイスクリーム")
+        #expect(title(["bread":0.8,"croissant":0.8]) == "クロワッサン")
+        #expect(title(["adult":0.99,"guitar":0.41]) == nil)
+        #expect(title(["guitar":0.81]) == "ギター")
+        #expect(!ImageWish.canPair("チョコレート", with:"スイーツ"))
+    }
+}

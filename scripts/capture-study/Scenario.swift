@@ -36,6 +36,11 @@ struct Observation: Encodable {
             }
             let m = await MetadataFetcher.fetch(url)
             let time = Study.time(start)
+            #if PAIRED
+            if let bytes = m.replay {
+                return Input(item:item,url:url,metadata:m,image:nil,text:bytes.isEmpty ? "" : "HTML",ms:time)
+            }
+            #endif
             let social = PostContext.supports(m.sourceType)
             let fields = [m.placeName, social && m.sourceType != .youtube ? nil : m.title, m.description]
             let parts = fields.compactMap { $0 }.map { social ? PostContext.clean($0) : $0 }
@@ -59,6 +64,10 @@ struct Observation: Encodable {
         var rejected: String?
         var confirmedRead: Bool?
         #if PAIRED
+        if let m = input.metadata, let data = m.replay {
+            fetched = method == "A" ? MetadataFetcher.originalHead(m, data: data)
+                : MetadataFetcher.withHead(m, data: data, charset: m.encoding)
+        }
         if method == "A" {
             if let source = input.image {
                 let image = OriginalImageWish(lines: source.lines, labels: source.labels)
@@ -66,7 +75,7 @@ struct Observation: Encodable {
                 let reading = await image.interpret()
                 title = image.candidates(tags: tags, model: reading).first?.title ?? ""
             } else if let url = input.url {
-                fetched = input.metadata
+                fetched = fetched ?? input.metadata
                 let c = await OriginalGenerator.make(url: url, existingTags: tags)
                 confirmedRead = c.readable && !c.shouldConfirm
                 if (c.readable && !c.shouldConfirm) || c.isSocialSuggestion { title = c.title }
@@ -83,7 +92,7 @@ struct Observation: Encodable {
                 let reading = await image.interpret()
                 title = image.candidates(tags:tags, model:reading).first?.title ?? ""
             } else if let url = input.url {
-                fetched = input.metadata
+                fetched = fetched ?? input.metadata
                 let c = await CandidateGenerator.make(url:url,existingTags:tags)
                 confirmedRead = c.readable && !c.shouldConfirm
                 if (c.readable && !c.shouldConfirm) || c.isSocialSuggestion { title = c.title }

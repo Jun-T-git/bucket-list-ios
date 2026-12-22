@@ -307,7 +307,7 @@ enum RuleBasedCandidate {
         "about", "about us", "access", "reservation", "reservations",
         "contact", "contact us", "news", "gallery", "faqs", "sitemap",
     ]
-    private static func isSectionLabel(_ s: String) -> Bool {
+    static func isSectionLabel(_ s: String) -> Bool {
         sectionLabels.contains(s.trimmingCharacters(in: .whitespaces).lowercased())
     }
 

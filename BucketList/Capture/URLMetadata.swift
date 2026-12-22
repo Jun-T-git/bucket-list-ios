@@ -131,8 +131,21 @@ struct LinkMetadata: Sendable {
     var siteName: String?     // og:site_name — often the real business/brand name
     var placeName: String?    // extracted from a Google Maps URL path/query
     var canonical: URL?
+    var subject: PageSubject?
 
     var bestURL: URL { canonical ?? resolvedURL }
+}
+
+struct PageSubject: Sendable {
+    let name: String
+    let tag: String?
+    static let tags = [
+        "Product": "shopping", "ProductGroup": "shopping", "Recipe": "food",
+        "Restaurant": "food", "CafeOrCoffeeShop": "food", "Bakery": "food",
+        "Hotel": "travel", "LodgingBusiness": "travel", "TouristAttraction": "travel",
+        "Event": "leisure", "MusicEvent": "leisure", "ExhibitionEvent": "leisure",
+        "Movie": "leisure", "Museum": "leisure"
+    ]
 }
 
 // Titles that carry no real meaning ("Home", "Google Maps", a bare site name).
@@ -209,10 +222,19 @@ enum MetadataFetcher {
         meta.sourceType = SourceType.detect(from: result.url)
         meta.placeName = meta.sourceType == .googleMaps ? GoogleMapsURL.placeName(from: result.url) : nil
         guard let data = result.data else { return meta }
-        let head = parseHead(String(decoding: data, as: UTF8.self), baseURL: result.url)
-        if !GenericTitle.isGeneric(head.title) { meta.title = head.title }
-        meta.siteName = head.siteName
-        meta.description = head.description
+        return withHead(meta, data: data, charset: result.charset)
+    }
+
+    static func withHead(_ initial: LinkMetadata, data: Data, charset: String?) -> LinkMetadata {
+        var meta = initial
+        let page = webPage(data, charset: charset)
+        let head = parseHead(page, baseURL: meta.resolvedURL)
+        if meta.sourceType == .web {
+            meta.subject = pageSubject(page, title: head.title)
+        }
+        if !GenericTitle.isGeneric(head.title), head.title?.contains("�") == false { meta.title = head.title }
+        meta.siteName = head.siteName?.contains("�") == true ? nil : head.siteName
+        meta.description = head.description?.contains("�") == true ? nil : head.description
         meta.canonical = head.canonical
         return meta
     }
@@ -324,6 +346,57 @@ enum MetadataFetcher {
         return GenericTitle.isGeneric(result.title ?? result.description) ? nil : result
     }
 
+    // The byte cap can split a multibyte character. Never guess a legacy
+    // encoding from the domain, and never feed replacement characters to AI.
+    static func webPage(_ data: Data, charset: String?) -> String {
+        let prefix = String(decoding: data.prefix(4096), as: UTF8.self)
+        let declared = firstMatch(prefix, #"<meta\b[^>]*?\bcharset\s*=\s*["']?([a-zA-Z0-9_-]+)"#)
+        let encoding = (charset ?? declared ?? "").lowercased().replacingOccurrences(of: "-", with: "_")
+        let codec: String.Encoding
+        switch encoding {
+        case "windows_31j", "cp932", "shift_jis", "shiftjis", "sjis", "x_sjis": codec = .shiftJIS
+        case "euc_jp", "eucjp": codec = .japaneseEUC
+        default: return String(decoding: data, as: UTF8.self)
+        }
+        for count in 0...min(2, data.count) {
+            if let page = String(data: data.dropLast(count), encoding: codec) { return page }
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // Only consider a single subject of the page itself. Never walk products
+    // in recommendations, reviews, breadcrumb lists or another linked page.
+    static func pageSubject(_ page: String, title: String?) -> PageSubject? {
+        guard let title, !title.isEmpty, page.localizedCaseInsensitiveContains("ld+json") else { return nil }
+        let pattern = #"<script\b[^>]*?\stype\s*=\s*["']application/ld\+json["'][^>]*>([\s\S]*?)</script\s*>"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+        typealias Object = [String: Any]
+        var subjects: [String: PageSubject] = [:]
+        let html = page as NSString
+        let blocks = re.matches(in: page, range: NSRange(location: 0, length: html.length))
+        guard blocks.count <= 16 else { return nil }
+        for block in blocks {
+            let body = html.substring(with: block.range(at: 1))
+            guard body.utf8.count <= 96 * 1024,
+                  let root = try? JSONSerialization.jsonObject(with: Data(body.utf8)) else { continue }
+            let roots = (root as? [Object]) ?? [root as? Object].compactMap { $0 }
+            for top in roots {
+                for node in [top] + (top["@graph"] as? [Object] ?? []) {
+                    let entry = node["mainEntity"] as? Object ?? node
+                    let types = entry["@type"] as? [String] ?? [entry["@type"] as? String ?? ""]
+                    guard let kind = types.compactMap({ PageSubject.tags[$0] }).first,
+                          let raw = entry["name"] as? String else { continue }
+                    let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard (2...30).contains(name.count), !GenericTitle.isGeneric(name),
+                          !name.contains("�"), !name.contains("<"), !name.contains(">"),
+                          title.localizedCaseInsensitiveContains(name) else { continue }
+                    subjects[name] = PageSubject(name: name, tag: kind)
+                }
+            }
+        }
+        return subjects.count == 1 ? subjects.values.first : nil
+    }
+
     struct HTMLHead { var title: String?; var description: String?; var siteName: String?; var canonical: URL? }
 
     static func parseHead(_ page: String, baseURL: URL) -> HTMLHead {
@@ -399,7 +472,7 @@ enum MetadataFetcher {
 // Delegate callbacks use a serial URLSession queue. The lock also coordinates
 // cancellation/deadline callbacks so every continuation completes exactly once.
 private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    struct Result { let url: URL; let data: Data? }
+    struct Result { let url: URL; let data: Data?; var charset: String? = nil }
     private let lock = NSLock()
     private let configuration: URLSessionConfiguration
     private let timeout: TimeInterval
@@ -410,6 +483,7 @@ private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unche
     private var finished = false
     private var redirects = 0
     private var responseURL: URL?
+    private var charset: String?
     private var data = Data()
 
     enum Kind { case web, post, player, json }
@@ -496,6 +570,7 @@ private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unche
             finish(Result(url: url, data: nil))
             return
         }
+        charset = http.textEncodingName
         completionHandler(.allow)
     }
 
@@ -505,12 +580,12 @@ private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unche
         data.append(chunk.prefix(limit - data.count))
         if data.count == limit || (kind != .json && kind != .player &&
             String(decoding: data, as: UTF8.self).range(of: "</head>", options: .caseInsensitive) != nil) {
-            finish(responseURL.map { Result(url: $0, data: data) })
+            finish(responseURL.map { Result(url: $0, data: data, charset: charset) })
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        finish(error == nil ? responseURL.map { Result(url: $0, data: data) } : nil)
+        finish(error == nil ? responseURL.map { Result(url: $0, data: data, charset: charset) } : nil)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,

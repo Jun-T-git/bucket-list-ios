@@ -139,14 +139,29 @@ struct ImageWish {
     private static let activities = [
         "fireworks": "花火大会", "concert": "ライブ", "aquarium": "水族館",
         "museum": "ミュージアム巡り", "amusement_park": "遊園地", "camping": "キャンプ",
-        "hiking": "ハイキング", "cycling": "サイクリング", "surfing": "サーフィン",
+        "yoga": "ヨガ", "tennis": "テニス", "golf": "ゴルフ", "hiking": "ハイキング", "cycling": "サイクリング", "surfing": "サーフィン",
         "skiing": "スキー", "snowboarding": "スノーボード", "rock_climbing": "クライミング",
         "scuba": "ダイビング", "ice_skating": "アイススケート", "zoo": "動物園"
     ]
 
+    // A category and its child often have the exact same confidence.
+    // Use specificity to break ties before applying a stable lexical order.
+    private static let broadLabels: Set<String> = [
+        "dessert", "bread", "cake", "cake_regular", "building", "snow", "ocean", "flower"
+    ]
+    private static let objects = [
+        "headphones": "ヘッドホン", "camera": "カメラ", "laptop": "ノートパソコン",
+        "watch": "腕時計", "backpack": "バックパック", "suitcase": "スーツケース",
+        "sneaker": "スニーカー", "handbag": "ハンドバッグ", "sunglasses": "サングラス",
+        "guitar": "ギター", "piano": "ピアノ", "bicycle": "自転車", "skateboard": "スケートボード"
+    ]
+
     var visual: Reading? {
         let ranked = labels.filter { $0.value >= 0.32 }.sorted {
-            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+            if $0.value != $1.value { return $0.value > $1.value }
+            let first = Self.broadLabels.contains($0.key)
+            let second = Self.broadLabels.contains($1.key)
+            return first == second ? $0.key < $1.key : !first
         }
         for (key, score) in ranked {
             if let dish = Self.dishes[key] {
@@ -156,6 +171,10 @@ struct ImageWish {
             }
             if let activity = Self.activities[key] {
                 return Reading(subject: activity, detail: "", intent: .tryActivity)
+            }
+            if score >= 0.60, let object = Self.objects[key] {
+                // An object may be for trying, renting or buying. Never invent a brand.
+                return Reading(subject: object, detail: "", intent: .other)
             }
             if let scene = Self.scenes[key] {
                 if key == "building", (labels["outdoor"] ?? 0) < 0.5 { continue }
@@ -176,7 +195,8 @@ struct ImageWish {
     // Do not turn two arbitrary nouns in the same caption into a menu.
     static func canPair(_ name: String, with dish: String) -> Bool {
         guard !name.contains(dish), !dish.contains(name), !isDish(name) else { return false }
-        return dishes.values.contains { dish.hasSuffix($0) }
+        return !dishes.values.contains(where: name.hasSuffix) &&
+            dishes.contains { key, value in key != "dessert" && dish.hasSuffix(value) }
     }
 
     private var text: String { String(lines.joined(separator: "\n").prefix(1200)) }
