@@ -402,6 +402,7 @@ private struct RecapStudio: View {
     private func stopMusic() {
         audition?.stop()
         audition = nil
+        auditioning = nil
     }
 
     private func listen(_ choice: Recap.Song) {
@@ -410,6 +411,7 @@ private struct RecapStudio: View {
               let url = Bundle.main.url(forResource: choice.rawValue, withExtension: "m4a") else { return }
         audition = try? AVAudioPlayer(contentsOf: url)
         guard let player = audition, player.play() else { stopMusic(); return }
+        auditioning = choice
         DispatchQueue.main.asyncAfter(deadline: .now() + player.duration) { [weak player] in
             if let player, player === audition { stopMusic() }
         }
@@ -422,6 +424,7 @@ private struct RecapStudio: View {
                     ForEach(Recap.Style.allCases, id: \.self) { type in
                         let active = draft.style == type
                         Button {
+                            naming = false
                             draft.style = type
                         } label: {
                             VStack(spacing: 9) {
@@ -433,7 +436,7 @@ private struct RecapStudio: View {
                                         Image(systemName: type.icon).font(.largeTitle)
                                     }
                                 }
-                                .frame(width: 111, height: 197)
+                                .frame(width: 94, height: 167)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                                 .padding(3)
                                 .overlay {
@@ -448,7 +451,7 @@ private struct RecapStudio: View {
                                     }
                                 }
                                 Text(type.rawValue).font(.caption.bold()).foregroundStyle(active ? Theme.Color.green700 : Theme.Color.ink1)
-                                    .multilineTextAlignment(.center).frame(width: 117)
+                                    .multilineTextAlignment(.center).frame(width: 100)
                             }
                         }
                         .id(type).buttonStyle(.plain)
@@ -468,23 +471,79 @@ private struct RecapStudio: View {
         }
     }
 
-    private func soundtrack() -> some View {
-        HStack {
-            Picker(selection: $draft.song) {
-                ForEach(Recap.Song.allCases, id: \.self) { Text($0.label).tag($0) }
-            } label: { Label("音楽", systemImage: "music.note") }
-            .pickerStyle(.menu)
-            .onChange(of: draft.song) { _, value in if !playing { listen(value) } }
-            if draft.song != .silent {
-                Button {
-                    if audition?.isPlaying == true { stopMusic() }
-                    else { listen(draft.song) }
-                } label: {
-                    Image(systemName: audition == nil ? "play.circle" : "stop.circle").font(.title2).frame(width: 44, height: 44)
-                }.buttonStyle(.borderless).accessibilityLabel(audition == nil ? "試聴する" : "試聴を停止")
+    private enum Panel: String, CaseIterable {
+        case memories = "思い出", design = "デザイン", music = "音楽"
+        var icon: String {
+            switch self {
+            case .memories: return "photo.on.rectangle"
+            case .design: return "paintpalette"
+            case .music: return "music.note"
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in stopMusic() }
+    }
+    @State private var panel = Panel.memories
+    @State private var auditioning: Recap.Song?
+    @FocusState private var naming: Bool
+
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(Panel.allCases, id: \.self) { tab in
+                let active = panel == tab
+                Button {
+                    naming = false
+                    if panel != tab { stopMusic(); panel = tab }
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: tab.icon).font(.body.weight(.medium))
+                        Text(tab.rawValue).font(.subheadline.weight(active ? .bold : .medium))
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .padding(.vertical, 4)
+                    .foregroundStyle(active ? Theme.Color.green700 : Theme.Color.ink2)
+                    .background(active ? Theme.Color.green100 : .clear, in: RoundedRectangle(cornerRadius: 16))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .background(Theme.Color.paper1)
+    }
+
+    private var musicChoices: some View {
+        Section {
+            ForEach(Recap.Song.allCases, id: \.self) { song in
+                let active = draft.song == song
+                let listening = auditioning == song
+                HStack(spacing: 12) {
+                    Button {
+                        draft.song = song
+                        stopMusic()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                .font(.title2).foregroundStyle(active ? Theme.Color.green700 : Theme.Color.paper4)
+                            Text(song.label).font(.body.weight(active ? .semibold : .regular))
+                                .foregroundStyle(Theme.Color.ink0)
+                            Spacer(minLength: 0)
+                        }.frame(minHeight: 48).contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    if song != .silent {
+                        Button {
+                            if listening { stopMusic() } else { listen(song) }
+                        } label: {
+                            Image(systemName: listening ? "stop.fill" : "play.fill")
+                                .font(.callout).frame(width: 44, height: 44)
+                                .background(Theme.Color.green50, in: Circle())
+                        }.accessibilityLabel(listening ? "試聴を停止" : "\(song.label)を試聴")
+                    }
+                }.buttonStyle(.borderless)
+            }
+        } header: { Text("BGMを選ぶ") }
     }
 
     @State private var choosingWishes = false
@@ -513,8 +572,9 @@ private struct RecapStudio: View {
                     }))
                 }
             }
-            LabeledContent("期間中の達成", value: "\(film.periodTotal ?? 0)件")
-            Toggle("叶えたWishの総数を動画に表示", isOn: $draft.showsTotal)
+            LabeledContent("叶えたWish") {
+                Text("\(film.periodTotal ?? 0)件").font(.headline).foregroundStyle(Theme.Color.green700)
+            }
         } header: {
             Text("振り返る期間")
         } footer: {
@@ -522,6 +582,103 @@ private struct RecapStudio: View {
                 Text("この期間に達成したWishはありません。期間を変更してください。")
             }
         }
+    }
+
+    @ViewBuilder private func memoryControls(_ all: Recap, eligible: Recap, film: Recap,
+                                             pending: Bool, selected: Set<Int>) -> some View {
+        periodControls(all, film: film)
+        Section {
+            Picker("入れる思い出", selection: $draft.mode) {
+                ForEach(Recap.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            .onChange(of: draft.mode) { old, new in
+                if new == .manual { choosingWishes = true }
+                if new == .manual && old != .manual && !draft.hasManual {
+                    var prior = draft
+                    prior.mode = old
+                    let previous = prior.candidates(in: all)
+                    let automatic = engine.pending(previous) ? nil : engine.selected(previous)
+                    draft.manual = Set(prior.film(from: all, automatic: automatic).items.map(\.id))
+                    draft.hasManual = true
+                }
+            }
+            if !film.items.isEmpty && !choosingWishes {
+                Button { choosingWishes = true } label: {
+                    HStack(spacing: 6) {
+                        ForEach(film.items.prefix(5)) { wish in
+                            Group {
+                                if let id = wish.memoryID { MemoryThumbnail(id: id, size: 144) }
+                                else {
+                                    Text(wish.title).font(.caption2).lineLimit(2)
+                                        .multilineTextAlignment(.center).padding(3)
+                                }
+                            }.frame(maxWidth: .infinity).frame(height: 58)
+                                .background(Theme.Color.paper2).clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        if film.items.count > 5 {
+                            Text("+\(film.items.count - 5)").font(.caption.bold())
+                        }
+                    }
+                }.accessibilityLabel("ピックアップしたWishを確認")
+            }
+            if draft.mode == .manual && choosingWishes {
+                Button("選択を解除") { draft.manual.removeAll() }
+                    .font(.subheadline).disabled(draft.manual.isEmpty)
+            }
+            DisclosureGroup(draft.mode == .manual ? "Wishを選ぶ" : "選ばれたWishを確認・変更", isExpanded: $choosingWishes) {
+                ForEach(eligible.items) { item in
+                    row(item, selected: selected)
+                }
+            }
+            .disabled(pending)
+        } header: {
+            HStack {
+                Text("ピックアップ")
+                Spacer()
+                if pending { ProgressView().controlSize(.small) }
+                else {
+                    Text("\(selected.count) / \(Recap.limit)件").monospacedDigit()
+                }
+            }.textCase(nil)
+        }
+    }
+
+    @ViewBuilder private var designControls: some View {
+        Section {
+            stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        } header: {
+            HStack {
+                Text("スタイル")
+                Spacer()
+                Text("\(Recap.Style.allCases.firstIndex(of: draft.style).map { $0 + 1 } ?? 1) / \(Recap.Style.allCases.count)")
+                    .monospacedDigit()
+                Image(systemName: "arrow.left.and.right").accessibilityHidden(true)
+            }.textCase(nil)
+        }
+        Section {
+            HStack {
+                Image(systemName: "pencil").foregroundStyle(Theme.Color.green700).accessibilityHidden(true)
+                TextField(draft.style.defaultTitle, text: $draft.coverTitle,
+                          prompt: Text(draft.style.defaultTitle).foregroundColor(Theme.Color.ink2))
+                    .accessibilityLabel("表紙のタイトル")
+                    .focused($naming)
+                    .submitLabel(.done)
+                if !draft.coverTitle.isEmpty {
+                    Text("\(draft.coverTitle.count)/\(RecapDraft.titleLimit)")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    Button { draft.coverTitle = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.buttonStyle(.borderless).accessibilityLabel("元のタイトルに戻す")
+                }
+            }
+        } header: { Text("表紙のタイトル") }
+        Section {
+            Toggle(isOn: $draft.titles) { Label("Wish名", systemImage: "textformat") }
+            Toggle(isOn: $draft.showsTotal) { Label("叶えたWishの総数", systemImage: "checkmark.circle") }
+            if draft.style.datesOptional {
+                Toggle(isOn: $draft.showsDates) { Label("年月", systemImage: "calendar") }
+            }
+        } header: { Text("動画に表示する情報") }
     }
 
     var body: some View {
@@ -533,84 +690,29 @@ private struct RecapStudio: View {
         let selected = Set(film.items.map(\.id))
         NavigationStack {
             List {
-                periodControls(all, film: film)
-                Section {
-                    Picker("入れる思い出", selection: $draft.mode) {
-                        ForEach(Recap.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented)
-                    .onChange(of: draft.mode) { old, new in
-                        if new == .manual { choosingWishes = true }
-                        if new == .manual && old != .manual && !draft.hasManual {
-                            var prior = draft
-                            prior.mode = old
-                            let previous = prior.candidates(in: all)
-                            let automatic = engine.pending(previous) ? nil : engine.selected(previous)
-                            draft.manual = Set(prior.film(from: all, automatic: automatic).items.map(\.id))
-                            draft.hasManual = true
-                        }
-                    }
-                    if draft.mode == .manual {
-                        Button("選択を解除") { draft.manual.removeAll() }
-                            .font(.subheadline).disabled(draft.manual.isEmpty)
-                    }
-                    DisclosureGroup("Wishを選ぶ", isExpanded: $choosingWishes) {
-                        ForEach(eligible.items) { item in
-                            row(item, selected: selected)
-                        }
-                    }
-                    .disabled(pending)
-                } header: {
-                    HStack {
-                        Text("動画にピックアップ")
-                        Spacer()
-                        if pending { ProgressView().controlSize(.small) }
-                        else {
-                            Text("\(selected.count) / \(Recap.limit)件").monospacedDigit()
-                        }
-                    }.textCase(nil)
-                }
-                Section {
-                    stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                } header: {
-                    HStack {
-                        Text("スタイル")
-                        Spacer()
-                        Text("\(Recap.Style.allCases.firstIndex(of: draft.style).map { $0 + 1 } ?? 1) / \(Recap.Style.allCases.count)")
-                            .monospacedDigit()
-                        Image(systemName: "arrow.left.and.right").accessibilityHidden(true)
-                    }.textCase(nil)
-                }
-                Section {
-                    HStack {
-                        TextField(draft.style.defaultTitle, text: $draft.coverTitle)
-                            .accessibilityLabel("表紙のタイトル")
-                            .submitLabel(.done)
-                        if !draft.coverTitle.isEmpty {
-                            Text("\(draft.coverTitle.count)/\(RecapDraft.titleLimit)")
-                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            Button { draft.coverTitle = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }.buttonStyle(.borderless).accessibilityLabel("元のタイトルに戻す")
-                        }
-                    }
-                } header: { Text("表紙のタイトル") }
-                Section {
-                    soundtrack()
-                    if draft.style.datesOptional {
-                        Toggle(isOn: $draft.showsDates) { Label("年月を表示", systemImage: "calendar") }
-                    }
-                    Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
+                switch panel {
+                case .memories:
+                    memoryControls(all, eligible: eligible, film: film, pending: pending, selected: selected)
+                case .design:
+                    designControls
+                case .music:
+                    musicChoices
                 }
             }
+            .id(panel)
+            .safeAreaInset(edge: .top, spacing: 0) { tabs }
             .scrollDismissesKeyboard(.interactively)
-            .listSectionSpacing(16)
+            .listSectionSpacing(12)
             .scrollContentBackground(.hidden).background(Theme.Color.paper1)
             .navigationTitle("ムービーを編集").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("リセット") { confirmReset = true }.disabled(draft == RecapDraft())
                         .confirmationDialog("編集内容をリセットしますか？", isPresented: $confirmReset, titleVisibility: .visible) {
-                            Button("おまかせに戻す", role: .destructive) { draft = RecapDraft() }
+                            Button("おまかせに戻す", role: .destructive) {
+                                stopMusic(); naming = false; choosingWishes = false
+                                draft = RecapDraft(); panel = .memories
+                            }
                             Button("キャンセル", role: .cancel) {}
                         } message: { Text("Wishと写真・動画はそのまま残ります。") }
                 }
@@ -618,6 +720,7 @@ private struct RecapStudio: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button {
+                    naming = false
                     stopMusic()
                     playing = true
                 } label: {
@@ -639,6 +742,7 @@ private struct RecapStudio: View {
         }
         .onDisappear { stopMusic() }
         .onChange(of: phase) { _, phase in
+            if phase != .active { stopMusic() }
             if phase == .background && !playing { engine.reset() }
         }
         .onChange(of: film.visualTrack) { _, _ in if !playing { engine.reset() } }

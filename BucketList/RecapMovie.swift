@@ -228,7 +228,7 @@ enum RecapMovie {
                 // Let the last prints settle or the calendar circle close before signing.
                 let delay: Double = film.style == .scrapbook ? 1.36 : film.style == .calendar ? 1.24 : 0.73
                 let seconds = Double(frame) / Double(fps) - delay
-                if film.style != .gallery, index == total - 1, seconds >= 0.1 {
+                if index == total - 1, seconds >= 0.1 {
                     signature = await WishesMark.movieFrame(seconds: seconds)
                     guard signature != nil else { throw Failure.encoding }
                 }
@@ -600,9 +600,18 @@ private struct RecapPages {
         c.scaleBy(x: 1.5, y: 1.5)
         paint(c, scene: j, t: t, media: media, previous: calendarFrame)
         if let signature {
-            let rect = style == .scrapbook
-                ? CGRect(x: 455, y: 1114, width: 88, height: 88)
-                : CGRect(x: 312, y: 40, width: 96, height: 96)
+            let rect: CGRect
+            switch style {
+            case .scrapbook:
+                rect = CGRect(x: 455, y: 1114, width: 88, height: 88)
+            case .gallery where items.count <= 5:
+                let center = compactGalleryHeading
+                rect = CGRect(x: center.x - 40, y: center.y + 86, width: 80, height: 80)
+            case .gallery:
+                rect = CGRect(x: 432, y: galleryEndY - 40, width: 80, height: 80)
+            default:
+                rect = CGRect(x: 312, y: 40, width: 96, height: 96)
+            }
             c.draw(signature, in: rect)
         }
         if style == .calendar {
@@ -616,6 +625,12 @@ private struct RecapPages {
         }
         return true
     }
+
+    private var compactGalleryHeading: CGPoint {
+        CGPoint(x: items.count <= 2 ? 360 : 183,
+                y: (items.count == 3 ? 957 : 1061) - (dates.isEmpty ? 30 : 0))
+    }
+    private var galleryEndY: D { dates.isEmpty ? 1197 : 1217 }
 
     func paint(_ c: CGContext, scene j: Int, t: CGFloat, media: UIImage?, previous: CGImage? = nil) {
         UIGraphicsPushContext(c)
@@ -1038,15 +1053,14 @@ private struct RecapPages {
                 return CGRect(x: 10 + 354 * cells[k].0, y: 13 + 421 * cells[k].1, width: 346, height: 412)
             }
             if count > 5 {
-                let y: D = (j == end ? 1217 : 1187) - (dates.isEmpty ? 20 : 0)
+                let y: D = j == end ? galleryEndY : (dates.isEmpty ? 1167 : 1187)
                 if j != end && !coverTitle.isEmpty { title(360, y, 640, 90, 62) }
-                else { label(j == end ? "Wishes" : style.defaultTitle, 360, y, 66, italic, ink) }
+                else { label(j == end ? "Wishes" : style.defaultTitle, j == end ? 315 : 360, y, 66, italic, ink) }
                 if j == end { label(dates, 360, 1103, 16, mono, ink, 1) }
                 label(j == end ? caption : dates, 360, j == end ? (dates.isEmpty ? 1122 : 1147) : 1120, 19, j == end ? jp : mono, ink, 1)
             } else {
-                let x: D = count <= 2 ? 360 : 183
-                let y: D = (count == 3 ? 957 : 1061) - (dates.isEmpty ? 30 : 0)
-                label("W I S H E S", x, y + 98, 13, sans, ink, 2)
+                let x = compactGalleryHeading.x, y = compactGalleryHeading.y
+                if j != end { label("W I S H E S", x, y + 98, 13, sans, ink, 2) }
                 if j != end && !coverTitle.isEmpty {
                     title(x, y, count <= 2 ? 610 : 318, 146, 60)
                 } else {

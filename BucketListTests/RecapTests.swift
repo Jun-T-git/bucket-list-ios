@@ -292,14 +292,17 @@ struct RecapTests {
             #expect(abs(duration.seconds - 7.5) < 0.05)
             let shot = try await AVAssetImageGenerator(asset: asset).image(at: CMTime(seconds: 4, preferredTimescale: 24))
             #expect(shot.image.width == 1080 && shot.image.height == 1920)
-            if style == .gallery { continue }
             // Check the composited video, not just the standalone logo renderer.
             let generator = AVAssetImageGenerator(asset: asset)
             generator.requestedTimeToleranceBefore = .zero
             generator.requestedTimeToleranceAfter = .zero
-            let markRect = style == .scrapbook ? CGRect(x: 683, y: 117, width: 132, height: 132)
-                                               : CGRect(x: 468, y: 1716, width: 144, height: 144)
-            for frame in [145, 178] {
+            let markRect: CGRect
+            switch style {
+            case .gallery: markRect = CGRect(x: 480, y: 125, width: 120, height: 120)
+            case .scrapbook: markRect = CGRect(x: 683, y: 117, width: 132, height: 132)
+            default: markRect = CGRect(x: 468, y: 1716, width: 144, height: 144)
+            }
+            for frame in [133, 178] {
                 let sample = try await generator.image(at: CMTime(value: Int64(frame), timescale: 24))
                 let crop = try #require(sample.image.cropping(to: markRect))
                 let context = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
@@ -310,7 +313,7 @@ struct RecapTests {
                 let yellow = stride(from: 0, to: 64 * 64 * 4, by: 4).filter { i in
                     bytes[i] > 220 && bytes[i + 1] > 170 && bytes[i + 2] < 165
                 }.count
-                #expect(frame == 145 ? yellow < 20 : yellow > 100)
+                #expect(frame == 133 ? yellow < 20 : yellow > 100)
             }
         }
     }
