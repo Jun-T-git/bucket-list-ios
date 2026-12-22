@@ -7,6 +7,7 @@ struct SharedInput {
     var link: URL?
     var text: String
     var image: NSItemProvider?
+    var preview: NSItemProvider?
 
     static func split(_ raw: String) -> (link: URL?, caption: String) {
         let text = String(raw.prefix(8192))
@@ -29,6 +30,7 @@ struct SharedInput {
         let image = ScreenshotCapture.imageProvider(in: providers)
         var explicit: URL?
         var embedded: URL?
+        var sharedTextLink: URL?
         var fragments: [String] = []
         func collect(_ raw: String?) {
             guard let raw else { return }
@@ -48,21 +50,39 @@ struct SharedInput {
             if explicit == nil, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                let raw = await string(provider, type: .url), let url = URL(string: raw),
                URLSafety.isSafe(url) { explicit = url }
-            if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                collect(await string(provider, type: .plainText))
+            let textType: UTType? = provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                ? .plainText : (provider.registeredTypeIdentifiers.contains(UTType.text.identifier) ? .text : nil)
+            if let textType, let body = await string(provider, type: textType) {
+                sharedTextLink = sharedTextLink ?? split(body).link
+                collect(body)
             }
         }
-        // Photos may vend a file URL or metadata alongside a screenshot. Never
-        // fetch a URL merely found in that metadata. A web link beats its thumbnail.
-        if explicit == nil, let image { return SharedInput(text: "", image: image) }
+        // A title in photo metadata must never trigger a network request.
+        if explicit == nil, let image {
+            guard let sharedTextLink, PostContext.supports(SourceType.detect(from: sharedTextLink)) else {
+                return SharedInput(text: "", image: image)
+            }
+            embedded = sharedTextLink
+        }
         let link = explicit ?? embedded
         let source = SourceType.detect(from: link)
-        if ![.instagram, .tiktok, .x].contains(source) {
+        if [.instagram, .tiktok, .x].contains(source) {
+            // A bare display name isn't a caption. Keep descriptive titles even
+            // when a host vends the post URL in a different representation.
+            for value in items.compactMap({ $0.attributedTitle?.string }) + providers.compactMap({ $0.suggestedName }) {
+                let body = PostContext.clean(split(value).caption)
+                guard !body.isEmpty, body != link?.host,
+                      PostContext.markedSubject(body) != nil || ImageWish.hasSubjectCue(body)
+                      || body.contains("「") || body.contains("\n") else { continue }
+                collect(body)
+            }
+        } else {
             for item in items { collect(item.attributedTitle?.string) }
         }
         let raw = String(fragments.joined(separator: "\n").prefix(1600))
         let caption = PostContext.supports(source) ? PostContext.clean(raw) : raw
-        return SharedInput(link: link, text: caption.isEmpty ? (link?.host ?? "") : caption)
+        return SharedInput(link: link, text: caption.isEmpty ? (link?.host ?? "") : caption,
+                           preview: PostContext.supports(source) ? image : nil)
     }
 
     private static func string(_ provider: NSItemProvider, type: UTType) async -> String? {

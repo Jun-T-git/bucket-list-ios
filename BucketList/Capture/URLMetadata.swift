@@ -195,8 +195,8 @@ enum MetadataFetcher {
             return await socialMetadata(post, configuration: configuration, timeout: timeout)
         }
         let host = url.host?.lowercased() ?? ""
-        let short = ["t.co","vm.tiktok.com","vt.tiktok.com"].contains(host)
-            || (["tiktok.com","www.tiktok.com"].contains(host) && url.path.hasPrefix("/t/"))
+        let short = ["t.co","vm.tiktok.com","vt.tiktok.com","v.tiktok.com"].contains(host)
+            || (["tiktok.com","www.tiktok.com"].contains(host) && (url.path.hasPrefix("/t/") || url.path.hasPrefix("/share/video/")))
             || (["instagram.com","www.instagram.com"].contains(host) && url.path.hasPrefix("/share/"))
         if !short && [.instagram, .tiktok, .x].contains(meta.sourceType) { return meta }
         let reader = BoundedHTMLRequest(configuration: configuration, timeout: timeout)
@@ -221,18 +221,17 @@ enum MetadataFetcher {
                                        timeout: TimeInterval) async -> LinkMetadata {
         let source = SourceType.detect(from: post)
         var meta = LinkMetadata(resolvedURL: post, sourceType: source)
-        let reader = BoundedHTMLRequest(configuration: configuration, timeout: min(2, timeout),
+        let reader = BoundedHTMLRequest(configuration: configuration, timeout: min(5, timeout),
                                         kind: source == .tiktok ? .player : .post)
-        async let video = source == .youtube ? reader.fetch(post) : nil
+        async let page = reader.fetch(post)
         if let endpoint = oEmbedURL(for: post) {
-            let json = BoundedHTMLRequest(configuration: configuration, timeout: min(2, timeout), kind: .json)
+            let json = BoundedHTMLRequest(configuration: configuration, timeout: min(4, timeout), kind: .json)
             if let data = await json.fetch(endpoint)?.data, let embedded = parseOEmbed(data, for: post) {
-                if source != .youtube { return embedded }
+                if source != .youtube, !PostContext.clean(embedded.description).isEmpty { return embedded }
                 meta = embedded
             }
         }
-        let page = source == .youtube ? await video : await reader.fetch(post)
-        if let data = page?.data {
+        if let data = await page?.data {
             let head = parseHead(String(decoding: data, as: UTF8.self), baseURL: post)
             meta.title = meta.title ?? head.title
             meta.description = head.description
@@ -276,7 +275,8 @@ enum MetadataFetcher {
             return URL(string: "https://www.tiktok.com/\(post)")
         case "instagram.com", "www.instagram.com", "m.instagram.com":
             guard let post = firstMatch(path, #"^/(?:[a-z0-9_.]{1,30}/)?((?:p|reels?|tv)/[a-z0-9_-]{1,32})/?$"#) else { return nil }
-            return URL(string: "https://www.instagram.com/\(post)/")
+            let canonical = post.hasPrefix("reels/") ? "reel/" + post.dropFirst(6) : post
+            return URL(string: "https://www.instagram.com/\(canonical)/")
         default: return nil
         }
     }
@@ -305,11 +305,19 @@ enum MetadataFetcher {
         let title = payload.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         switch source {
         case .youtube: result.title = title
-        case .tiktok: result.description = title
+        case .tiktok:
+            result.description = title
+            if PostContext.clean(title).isEmpty,
+               let section = firstMatch(payload.html ?? "", #"<section\b[^>]*>([\s\S]*?)</section>"#) {
+                let stripped = section.replacingOccurrences(of: #"<a\b[^>]*>[\s\S]*?</a>"#, with: " ", options: [.regularExpression, .caseInsensitive])
+                result.description = decodeEntities(stripped.replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         case .x:
             // Ignore author/footer, scripts and widgets. Do not render HTML.
             guard let paragraph = firstMatch(payload.html ?? "", #"<p\b[^>]*>([\s\S]*?)</p>"#) else { return nil }
-            let plain = paragraph.replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression)
+            let plain = paragraph.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression)
             result.description = decodeEntities(plain).trimmingCharacters(in: .whitespacesAndNewlines)
         default: return nil
         }
@@ -439,7 +447,7 @@ private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unche
                 self.session = session
                 var request = URLRequest(url: url, timeoutInterval: timeout)
                 request.setValue(kind == .json ? "application/json" : "text/html", forHTTPHeaderField: "Accept")
-                if kind != .json { request.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range") }
+                if kind == .web { request.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range") }
                 request.setValue("Mozilla/5.0 AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
                 let task = session.dataTask(with: request)
                 self.task = task
@@ -510,9 +518,21 @@ private final class BoundedHTMLRequest: NSObject, URLSessionDataDelegate, @unche
                     newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
         redirects += 1
-        guard kind == .web, redirects <= MetadataFetcher.maxRedirects, let url = request.url, URLSafety.isSafe(url) else {
+        guard redirects <= MetadataFetcher.maxRedirects, let url = request.url, URLSafety.isSafe(url) else {
             completionHandler(nil)
             finish(nil)
+            return
+        }
+        if kind != .web {
+            // Only follow a canonicalization of this very same public post.
+            guard kind != .json, redirects <= 2, url.scheme == "https", url.port == nil,
+                  let original = task.originalRequest?.url, let post = MetadataFetcher.publicPostURL(url),
+                  post == MetadataFetcher.publicPostURL(original) else {
+                completionHandler(nil)
+                finish(nil)
+                return
+            }
+            completionHandler(request)
             return
         }
         if let post = MetadataFetcher.publicPostURL(url) {

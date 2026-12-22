@@ -48,6 +48,10 @@ enum CandidateGenerator {
                heading.range(of: #"(?i)on (instagram|tiktok|x)\s*[:：]"#, options: .regularExpression) != nil {
                 description = PostContext.clean(heading)
             }
+            if description.isEmpty, let heading = metadata.title,
+               (heading.contains("「") || heading.contains("“") || PostContext.markedSubject(heading) != nil) {
+                description = PostContext.clean(heading)
+            }
             let title = PostContext.clean(metadata.title)
             metadata.title = metadata.sourceType == .youtube && !title.isEmpty ? title : nil
             metadata.siteName = nil
@@ -55,7 +59,8 @@ enum CandidateGenerator {
             let evidence = [caption, description, metadata.title ?? ""].joined(separator: "\n")
             if memo.isEmpty, let subject = PostContext.markedSubject(evidence) {
                 metadata.placeName = subject
-                if PostContext.soleSubject(evidence) != nil {
+                if let name = PostContext.soleSubject(evidence) {
+                    metadata.placeName = name
                     return RuleBasedCandidate.make(metadata: metadata, memo: memo, sharedText: caption, allTags: existingTags)
                 }
             }
@@ -72,11 +77,27 @@ enum CandidateGenerator {
         let model = await OnDeviceModel.generate(metadata: metadata, memo: memo,
                                                   sharedText: caption, existingTags: existingTags)
         var candidate: ItemCandidate
-        if let model, !model.shouldConfirm {
+        let social = [.instagram, .tiktok, .x].contains(metadata.sourceType)
+        if let model, !model.shouldConfirm, !social || ScreenshotCapture.compactTitle(model.title) {
             candidate = model
         } else {
             candidate = RuleBasedCandidate.make(metadata: metadata, memo: memo,
                                                 sharedText: caption, allTags: existingTags)
+        }
+        if social && (candidate.shouldConfirm || !ScreenshotCapture.compactTitle(candidate.title)) {
+            let evidence = [memo, caption, metadata.description ?? ""].joined(separator: "\n")
+            if let draft = PostContext.draft(evidence, tags: existingTags) {
+                candidate = draft
+                candidate.sourceURL = metadata.resolvedURL
+            } else if let model, ScreenshotCapture.compactTitle(model.title) {
+                candidate = model
+            } else {
+                // Keep the distinction between no post data and no usable title.
+                var unresolved = ItemCandidate.fallback(url: metadata.resolvedURL)
+                unresolved.title = ""
+                unresolved.readable = !PostContext.clean(evidence).isEmpty
+                return unresolved
+            }
         }
         // Never hand back an over-long title (e.g. a page title that slipped through).
         candidate.title = String(candidate.title.prefix(ItemCandidate.titleMaxLength))
@@ -96,7 +117,9 @@ enum PostContext {
         for pattern in [
             #"(?im)^[^\n]{0,80}[(（]@[a-z0-9._]+[)）]\h*$"#,
             #"(?i)https?://\S+"#,
-            #"(?i)^.*?(?:on instagram|on x|on tiktok|Instagramの.+?さん)\s*[:：]\s*"#,
+            #"(?i)\b(?:pic\.)?twitter\.com/\S+"#,
+            #"(?i)^.{1,100}?(?:在 Instagram 上|on Instagram|on TikTok|on X)\s*[:：]\s*"#,
+            #"(?i)^Instagramの.+?さん\s*[:：]\s*"#,
             #"(?i)^[\d,.KM]+ likes?, [\d,.KM]+ comments? - [^\n:]{1,120}:\s*"#,
             #"(?i)(?:^|\s)#[a-z0-9_]+(?=\s|$)"#
         ] {
@@ -105,6 +128,7 @@ enum PostContext {
         text = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”")))
         guard !GenericTitle.isGeneric(text),
               text.lowercased() != "tiktok - make your day",
+              text.range(of: #"(?i)^(?:watch (?:the )?latest videos|discover videos|make your day|explore videos|TikTok -|see more (?:photos|on)|create an account|JavaScript is not available|この投稿を見るには|ログインして|TikTokで動画を見よう)"#, options: .regularExpression) == nil,
               text.range(of: #"(?i)^(?:(?:www\.|m\.|vt\.|vm\.)?(?:instagram|twitter|x|youtube|tiktok)(?:\.com)?|youtu\.be|t\.co|@\S+|(?:log ?in|sign (?:in|up)|ログイン|アカウント登録|join instagram|watch more on tiktok|see photos and videos|something went wrong|enjoy the videos and music|instagram •).*|.* on (?:instagram|x|tiktok))$"#, options: .regularExpression) == nil else { return "" }
         return text
     }
@@ -121,9 +145,15 @@ enum PostContext {
         return sources.contains { compact($0).contains(name) }
     }
 
+    static func draft(_ raw: String, tags: [TagDef]) -> ItemCandidate? {
+        let lines = clean(raw).components(separatedBy: .newlines)
+        return ImageWish(lines: lines, labels: [:]).candidates(tags: tags).first
+    }
+
     static func soleSubject(_ text: String) -> String? {
         guard text.split(whereSeparator: \.isNewline).count == 1 else { return nil }
-        return markedSubject(text)
+        guard let name = markedSubject(text) else { return nil }
+        return ScreenshotCapture.titles([name]).first
     }
 
     static func markedSubject(_ text: String) -> String? {

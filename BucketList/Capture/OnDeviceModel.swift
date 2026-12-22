@@ -127,7 +127,16 @@ extension OnDeviceModel {
             let g = try await response(model: model, prompt: prompt, tags: existingTags)
             let decision = WishDecision(subject: g.subject, title: g.title, printedName: g.printedName,
                                         intent: .init(rawValue: g.intent) ?? .unknown)
-            guard decision.validForLink(sources) else { return nil }
+            guard decision.validForLink(sources) else {
+                // A rejected sentence can still contain a valid extracted noun.
+                // Only an editable suggestion may survive this weaker check.
+                guard let sourceURL, [.instagram, .tiktok, .x].contains(SourceType.detect(from: sourceURL)),
+                      let subject = decision.reviewSubject(in: sources) else { return nil }
+                return ItemCandidate(title: subject,
+                    tags: TagValidator.validate(Classifier.tags(subject), against: existingTags),
+                    seasons: Classifier.seasons(subject), priority: .maybe,
+                    confidence: 0.45, needsUserConfirmation: true, sourceURL: sourceURL, canonical: canonical)
+            }
             let title = decision.title
 
             let classification = await MainActor.run {
@@ -166,7 +175,7 @@ extension OnDeviceModel {
         }
         // Constrain generation to the user's current labels. Validate again before persistence.
         let schema = GenerationSchema(type: GeneratedCandidate.self, properties: [
-            .init(name: "title", description: "原文の具体的な対象を含む名詞句。固有名詞は省略しない。最大30字。不明なら空文字", type: String.self),
+            .init(name: "title", description: "原文の具体的な対象を含む名詞句。固有名詞は省略しない。目安は6〜16字、最大20字。不明なら空文字", type: String.self),
             .init(name: "intent", description: "保存する人のWishやWantに最も近い分類", type: String.self,
                   guides: [.anyOf(WishDecision.Intent.allCases.map { $0.rawValue })]),
             .init(name: "subject", description: "タイトルに含める対象を原文から抜粋。店と料理なら料理名", type: String.self),

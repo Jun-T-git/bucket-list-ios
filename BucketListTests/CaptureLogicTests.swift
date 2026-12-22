@@ -174,6 +174,33 @@ struct DeferredCaptureTests {
 }
 
 struct SharedInputTests {
+    @MainActor @Test func photoMetadataDoesNotTriggerLookup() async {
+        let item = NSExtensionItem()
+        item.attributedTitle = NSAttributedString(string: "https://x.com/demo/status/123")
+        item.attachments = [NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.png.identifier),
+                            NSItemProvider(object: "Picture" as NSString)]
+        let input = await SharedInput.read([item])
+        #expect(input.link == nil && input.image != nil)
+        #expect(PostContext.soleSubject("📍喫茶青空がおすすめ") == "喫茶青空")
+    }
+
+    @MainActor @Test func socialCaptionFromTitleOrProvider() async throws {
+        for raw in ["https://vt.tiktok.com/Abcd/", "https://www.instagram.com/reel/abcd/", "https://x.com/i/status/123"] {
+            let item = NSExtensionItem()
+            let provider = NSItemProvider(object: try #require(NSURL(string: raw)))
+            let image = NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.png.identifier)
+            provider.suggestedName = "星浜花火大会"
+            item.attachments = [provider, image]
+            item.attributedTitle = NSAttributedString(string: "投稿者 (@example)")
+            let input = await SharedInput.read([item])
+            #expect(input.link?.absoluteString == raw)
+            #expect(input.text == "星浜花火大会")
+            #expect(input.preview != nil && input.image == nil)
+            item.attributedTitle = NSAttributedString(string: "店名：喫茶青空")
+            #expect(await SharedInput.read([item]).text.contains("喫茶青空"))
+        }
+    }
+
     @MainActor @Test func findsLinkInTextAndMergesExtensionItems() async throws {
         let first = NSExtensionItem()
         first.attributedContentText = NSAttributedString(string: "秋のカフェ特集")
@@ -214,6 +241,13 @@ struct SharedInputTests {
 }
 
 struct LinkIntentTests {
+    @Test func salvageOnlyGroundedSubjectFromSentence() {
+        let decision = WishDecision(subject: "青空プリン", title: "絶対に青空プリンを買いたい", printedName: "架空店", intent: .buy)
+        #expect(!decision.validForLink(["青空プリン"]))
+        #expect(decision.reviewSubject(in: ["青空プリンが人気"]) == "青空プリン")
+        #expect(decision.reviewSubject(in: ["別の投稿"]) == nil)
+    }
+
     @Test func wishCanBeASkillOrOtherConcreteGoal() {
         for (subject, intent) in [("英会話", WishDecision.Intent.learn), ("部屋の模様替え", .other)] {
             let decision = WishDecision(subject: subject, title: subject, printedName: "", intent: intent)
@@ -264,6 +298,16 @@ struct LinkIntentTests {
 }
 
 struct SocialMetadataTests {
+    @Test func publicEmbedCaptionsAreReadable() throws {
+        let post = try #require(URL(string: "https://www.tiktok.com/@demo/video/123"))
+        let raw = #"{"title":" ","html":"<section><a>@demo</a>星浜花火大会<a>#花火</a></section>"}"#
+        #expect(MetadataFetcher.parseOEmbed(Data(raw.utf8), for: post)?.description == "星浜花火大会")
+        let link = try #require(URL(string: "https://x.com/i/status/123"))
+        let tweet = #"{"html":"<p>今度の週末<br/>店名：喫茶青空</p>"}"#
+        let body = try #require(MetadataFetcher.parseOEmbed(Data(tweet.utf8), for: link)?.description)
+        #expect(PostContext.markedSubject(body) == "喫茶青空")
+    }
+
     @MainActor @Test func usesExplicitVenueWithoutFetchingPage() async throws {
         let link = try #require(URL(string: "https://www.instagram.com/reel/DEMO123/"))
         let item = NSExtensionItem()
@@ -323,6 +367,21 @@ struct SocialMetadataTests {
 }
 
 struct ImageWishTests {
+    @Test func suppressRawProseAndPickShortSubjects() {
+        let prose = ["これは週末にみんなで行ってみたいところ", "投稿を保存して後でチェック", "いいね 9876件"]
+        #expect(suggestions(prose, labels: [:]).isEmpty)
+        #expect(suggestions(prose).first?.title == "ピザ")
+        let names = suggestions(["毎年行っている「星浜花火大会」が今年も開催されるので忘れずに保存", "会場：駅から徒歩10分"], labels: [:])
+        #expect(names.first?.title == "星浜花火大会")
+        #expect(names.allSatisfy { $0.title.count <= 20 })
+        let body = "絶対に食べたい美味しいプリン"
+        let model = ImageWish.Reading(subject: body, detail: "", intent: .taste)
+        #expect(!suggestions([body], labels: [:], model: model).contains { $0.title == body })
+        #expect(!ScreenshotCapture.compactTitle("喫茶青空\n自家製プリン"))
+        #expect(PostContext.draft("喫茶つばきの自家製プリンがおすすめ！", tags: Tags.defaults)?.title == "喫茶つばきの自家製プリン")
+        #expect(PostContext.draft("Log in to Instagram", tags: Tags.defaults) == nil)
+    }
+
     @Test func directPhotoTitleUsesVisibleEvidence() {
         let photo = ImageWish(lines: [], labels: [:])
         let meal = WishDecision(subject: "ピザ", title: "ピザ", printedName: "", intent: .taste)
@@ -470,6 +529,21 @@ struct MetadataFetcherTests {
         #expect(MetadataURLProtocol.stoppedCount > 0)
     }
 
+    @Test func expandsSocialShortLinksAndKeepsPostIdentity() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MetadataURLProtocol.self]
+        for (raw, host) in [("https://vt.tiktok.com/short-demo/?tracker=1", "www.tiktok.com"),
+                            ("https://www.instagram.com/share/demo/?tracker=1", "www.instagram.com"),
+                            ("https://t.co/demo?tracker=1", "twitter.com")] {
+            MetadataURLProtocol.reset()
+            let url = try #require(URL(string: raw))
+            let metadata = await MetadataFetcher.fetch(url, configuration: config)
+            #expect(metadata.resolvedURL.host == host)
+            #expect(metadata.description == "海の見えるお店")
+            #expect(!MetadataURLProtocol.requestedURLs.contains { $0.absoluteString.contains("tracker") })
+        }
+    }
+
     @Test func parsesOGPAndResolvesCanonicalAgainstFinalURL() async {
         let meta = await fetch("/redirect/0")
         #expect(meta.resolvedURL.path == "/page/final")
@@ -596,6 +670,9 @@ private final class MetadataURLProtocol: URLProtocol, @unchecked Sendable {
         Self.stateLock.withLock { Self.urls.append(url) }
         let path = url.path
         var location: String?
+        if url.host == "vt.tiktok.com" { location = "https://www.tiktok.com/@demo/video/123?tracker=1" }
+        if path == "/share/demo" { location = "https://www.instagram.com/reel/abc/?tracker=1" }
+        if url.host == "t.co" { location = "https://x.com/demo/status/123" }
         if path == "/redirect/0" { location = "https://metadata.example/page/final" }
         if path == "/maps-binary-redirect" { location = "https://www.google.com/maps/place/ResolvedCafe" }
         if path == "/private-redirect" { location = "http://127.0.0.1/secret" }

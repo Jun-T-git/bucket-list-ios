@@ -22,6 +22,7 @@ final class ShareViewController: UIViewController {
         let compose = ShareComposeView(
             initialTitle: input.text,
             image: input.image,
+            preview: input.preview,
             url: input.link?.absoluteString,
             onSave: { [weak self] in self?.complete() },
             onCancel: { [weak self] in self?.cancel() }

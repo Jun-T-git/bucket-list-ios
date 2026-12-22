@@ -14,6 +14,7 @@ import SwiftUI
 struct ShareComposeView: View {
     let initialTitle: String
     let image: NSItemProvider?
+    let preview: NSItemProvider?
     let url: String?
     let onSave: () -> Void
     let onCancel: () -> Void
@@ -48,7 +49,7 @@ struct ShareComposeView: View {
     @State private var saveError = false
 
     enum TouchedField: Hashable { case title, priority, seasons, tags }
-    enum URLState { case idle, invalidFormat, generating, ok, failed, lowConfidence, blockedFree }
+    enum URLState { case idle, invalidFormat, generating, ok, suggested, failed, lowConfidence, blockedFree }
 
     private var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -64,12 +65,15 @@ struct ShareComposeView: View {
     private var urlNotice: String? {
         if (urlState == .lowConfidence || urlState == .failed),
            PostContext.supports(SourceType.detect(from: URLSafety.normalized(urlInput))) {
-            return "投稿の内容を特定できませんでした。タイトルを入力するか、スクリーンショットをWishesに共有してください。"
+            return urlState == .lowConfidence
+                ? "投稿からタイトルを絞れませんでした。タイトルを入力して保存できます。"
+                : "投稿の本文を取得できませんでした。スクリーンショットを共有するか、タイトルを入力してください。"
         }
         switch urlState {
         case .invalidFormat: return "URLの形式で入力してください"
         case .failed:        return "このリンクを読み取れませんでした。内容を手入力してください。"
         case .ok:            return nil
+        case .suggested:     return "投稿から推定した候補です。タイトルを確認してください。"
         case .lowConfidence: return "内容を自動で読み取れませんでした。タイトルを入力して保存してください。"
         case .blockedFree:   return "無料の自動取り込みは上限に達しました。アプリで Pro にすると無制限になります。内容は手入力でそのまま保存できます。"
         default:             return nil
@@ -291,8 +295,15 @@ struct ShareComposeView: View {
             // Pass the share sheet's own text (caption/tweet/title) as a signal —
             // for login-walled apps it often holds the real subject the server
             // fetch can't see. `initialTitle` is the untouched shared text.
-            let c = await CandidateGenerator.make(rawURL: raw, memo: memo,
+            var c = await CandidateGenerator.make(rawURL: raw, memo: memo,
                                                   sharedText: raw == url ? initialTitle : "", existingTags: allTags)
+            guard !Task.isCancelled else { return }
+            if !Task.isCancelled, (!c.readable || c.title.isEmpty), raw == url, let preview, !touched.contains(.title),
+               let link = URLSafety.normalized(raw),
+               var draft = await ScreenshotCapture.make(provider: preview, tags: allTags) {
+                draft.sourceURL = link
+                c = draft
+            }
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // Only the result for the URL still in the field wins.
@@ -307,12 +318,17 @@ struct ShareComposeView: View {
                         importAdopted = true
                         urlState = .ok
                         Analytics.captureResult("ok", source: "share")
+                    } else if c.readable, PostContext.supports(SourceType.detect(from: c.bestURL)),
+                              ScreenshotCapture.compactTitle(c.title), !c.title.hasPrefix("この") {
+                        applyAI(c)
+                        urlState = .suggested
+                        operation.finish(.success)
                     } else if c.readable {
                         // Read the link but couldn't confidently name it. Don't drop
                         // a placeholder ("この商品" 等) into the title — clear the
                         // provisional title (unless hand-edited) and ask the user to
                         // enter it. No free import is spent for a non-result.
-                        if !touched.contains(.title) { title = "" }
+                        if !touched.contains(.title), raw != url || !PostContext.supports(SourceType.detect(from: c.bestURL)) { title = "" }
                         urlState = .lowConfidence
                         operation.finish(.error, error: .validation)
                         Analytics.captureResult("low_confidence", source: "share")
@@ -345,7 +361,11 @@ struct ShareComposeView: View {
     // (offline, not the model). Seeds the form before the reading lands.
     private func applyManualDefaults() {
         applying = true
-        title = String(initialTitle.prefix(ItemCandidate.titleMaxLength))
+        if useAuto, let url, PostContext.supports(SourceType.detect(from: URLSafety.normalized(url))) {
+            title = PostContext.draft(initialTitle, tags: allTags)?.title ?? ""
+        } else {
+            title = String(initialTitle.prefix(ItemCandidate.titleMaxLength))
+        }
         if useAuto {
             priority = Classifier.priority(initialTitle)
             applySeasonsTags(Classifier.seasons(initialTitle), Classifier.tags(initialTitle))

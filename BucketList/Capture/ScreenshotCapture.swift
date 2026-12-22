@@ -187,9 +187,36 @@ enum ScreenshotCapture {
         }
     }
 
+    // Never truncate prose to fit the field. Only nominate short, complete subjects.
+    static func compactTitle(_ value: String) -> Bool {
+        guard value.count <= 20, !value.contains(where: \.isNewline), plausibleTitle(value),
+              !PostContext.clean(value).isEmpty else { return false }
+        let noise = #"[,、:：|｜…〜→▶︎♡★]|[0-9]+\s*(?:円|万回|分前|時間前|日前|人|g\b|ml\b)|(?:投稿者|いいね|フォロワー|保存必須|チェック|リポスト|再生回数|詳しく|おすすめ|絶対|行って|行きた|食べた|食べて|見つけた|してみ|してね|知らない|すぎる|こちら|だった|なんです|があります|が好き|美味しい|おいしい)|(?:です|ます|ました|だよ|だね|ください|しよう|ように|だった|ところ|のこと|って|だって|らしい|でした|する|した|そう|しない|たい|を|から|ので|で|に|が|は|と|も|の)$"#
+        return value.range(of: noise, options: .regularExpression) == nil
+            && value.range(of: #"(?:なんと|しました|だった|している|できる|すごい|行った|話題の|必見|食べる|訪れた|最高の|してきた|してほしい|しておく|見逃せない|一度は|行くべき|気になる方|保存版|みんな|ぜひ|すぎた|あります|ください)"#, options: .regularExpression) == nil
+    }
+
     static func titles(_ lines: [String]) -> [String] {
         var seen = Set<String>()
-        return Array(lines.filter { plausibleTitle($0) && seen.insert($0).inserted }.prefix(6))
+        var titles: [String] = []
+        func add(_ raw: String) {
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(
+                CharacterSet(charactersIn: "「」『』【】“”・■◆☑︎⭐︎📍")))
+            guard compactTitle(value), seen.insert(value).inserted else { return }
+            titles.append(value)
+        }
+        for raw in lines.prefix(60) {
+            if titles.count >= 12 { break }
+            let text = String(raw.prefix(400))
+            for match in text.matches(of: #/[「『“]([^「」『』“”\n]{2,20})[」』”]/#) { add(String(match.1)) }
+            let head = text.replacingOccurrences(of: #"^(?:店名|施設名|商品名|会場名|スポット名|イベント名)\s*[:：]\s*"#,
+                                                 with: "", options: .regularExpression)
+                .components(separatedBy: CharacterSet(charactersIn: "｜|＃#。！!?？")).first ?? ""
+            let short = head.replacingOccurrences(of: #"(がおすすめ|が絶品|が最高|に行ってきた|に行きたい|を食べたい|を食べてみたい|を作りたい|を買いたい|を見たい|が欲しい|をチェック|が美味しい|がおいしい).*$"#,
+                                                  with: "", options: .regularExpression)
+            add(short)
+        }
+        return titles
     }
 
 }
