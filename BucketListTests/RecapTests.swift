@@ -11,6 +11,27 @@ struct RecapTests {
         return item
     }
 
+    @MainActor @Test func movieLogoFinishesWithBothSparkles() throws {
+        let image = try #require(WishesMark.movieFrame(seconds: 1.5))
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        var gold = 0, peach = 0
+        for y in 0..<(image.height / 3) {
+            for x in (image.width / 2)..<image.width {
+                let i = (y * image.width + x) * 4
+                guard bytes[i] > 225, bytes[i + 3] > 240 else { continue }
+                if bytes[i + 1] > 175 && bytes[i + 2] < 100 { gold += 1 }
+                if bytes[i + 1] < 175 && bytes[i + 2] > 100 { peach += 1 }
+            }
+        }
+        #expect(gold > 10)
+        #expect(peach > 10)
+    }
+
     @Test func galleryFitsEverySelectionOnOneWall() {
         let wall = CGRect(x: 10, y: 10, width: 700, height: 1060)
         for count in 6...Recap.limit {

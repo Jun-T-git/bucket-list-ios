@@ -29,7 +29,7 @@ struct SplashView: View {
             background.ignoresSafeArea()
 
             VStack(spacing: 26) {
-                mark
+                WishesMark(highlight: highlight, check: check, sparkles: sparkles ? 1 : 0)
                     .frame(width: 168, height: 168)
                     .scaleEffect(lift ? 1 : 0.86)
 
@@ -59,45 +59,6 @@ struct SplashView: View {
         guard !didFinish else { return }
         didFinish = true
         onFinish()
-    }
-
-    // MARK: brand mark (highlighter + check + sparkles)
-
-    private var mark: some View {
-        ZStack {
-            // Yellow highlighter stroke — swept in left→right behind the check.
-            Capsule(style: .continuous)
-                .fill(Theme.Color.sun300)
-                .frame(width: 150, height: 46)
-                .rotationEffect(.degrees(-3))
-                .offset(y: 30)
-                .scaleEffect(x: highlight, anchor: .leading)
-                .opacity(highlight > 0 ? 1 : 0)
-
-            // Green check — drawn on via path trim.
-            CheckShape()
-                .trim(from: 0, to: check)
-                .stroke(Theme.Color.green700,
-                        style: StrokeStyle(lineWidth: 22, lineCap: .round, lineJoin: .round))
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
-
-            // Sparkles — same two-tone, top-right placement as the icon.
-            sparkle(color: Theme.Color.sun500, size: 26)
-                .offset(x: 30, y: -66)
-                .scaleEffect(sparkles ? 1 : 0)
-                .rotationEffect(.degrees(sparkles ? 0 : -45))
-            sparkle(color: Theme.Color.peach500, size: 38)
-                .offset(x: 66, y: -50)
-                .scaleEffect(sparkles ? 1 : 0)
-                .rotationEffect(.degrees(sparkles ? 0 : 60))
-        }
-    }
-
-    private func sparkle(color: Color, size: CGFloat) -> some View {
-        Image(systemName: "sparkle")
-            .font(.system(size: size, weight: .bold))
-            .foregroundColor(color)
     }
 
     // MARK: background — identical wash to ContentView for a seamless reveal.
@@ -145,15 +106,72 @@ struct SplashView: View {
     }
 }
 
+// Both the launch screen and exported films use this exact 168-point mark.
+struct WishesMark: View {
+    let highlight: CGFloat
+    let check: CGFloat
+    let sparkles: CGFloat
+
+    var body: some View {
+        ZStack {
+            // Yellow highlighter stroke — swept in left→right behind the check.
+            Capsule(style: .continuous)
+                .fill(Theme.Color.sun300)
+                .frame(width: 150, height: 46)
+                .rotationEffect(.degrees(-3))
+                .offset(y: 30)
+                .scaleEffect(x: highlight, anchor: .leading)
+                .opacity(highlight > 0 ? 1 : 0)
+
+            // Green check — drawn on via path trim.
+            CheckShape()
+                .trim(from: 0, to: check)
+                .stroke(Theme.Color.green700,
+                        style: StrokeStyle(lineWidth: 22, lineCap: .round, lineJoin: .round))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+
+            // Sparkles — same two-tone, top-right placement as the icon.
+            sparkle(color: Theme.Color.sun500, size: 26)
+                .offset(x: 30, y: -66)
+                .scaleEffect(sparkles)
+                .rotationEffect(.degrees(-45 * (1 - sparkles)))
+            sparkle(color: Theme.Color.peach500, size: 38)
+                .offset(x: 66, y: -50)
+                .scaleEffect(sparkles)
+                .rotationEffect(.degrees(60 * (1 - sparkles)))
+        }
+    }
+
+    private func sparkle(color: Color, size: CGFloat) -> some View {
+        Image(systemName: "sparkle")
+            .font(.system(size: size, weight: .bold))
+            .foregroundColor(color)
+    }
+}
+
+// Sample the launch animation on the movie clock, independently of rendering speed.
+extension WishesMark {
+    static func movieFrame(seconds: Double) -> CGImage? {
+        func ease(_ elapsed: Double, _ duration: Double) -> Double {
+            UnitCurve.easeOut.value(at: min(1, max(0, elapsed / duration)))
+        }
+        let lift = Spring(response: 0.5, dampingRatio: 0.85).value(target: 1.0, time: seconds)
+        let pop = Spring(response: 0.45, dampingRatio: 0.55).value(target: 1.0, time: max(0, seconds - 0.6))
+        let mark = WishesMark(highlight: ease(seconds - 0.1, 0.3),
+                              check: ease(seconds - 0.3, 0.4), sparkles: pop)
+            .frame(width: 168, height: 168)
+            .scaleEffect(0.86 + 0.14 * lift)
+            .padding(12)
+            .environment(\.colorScheme, .light)
+        return ImageRenderer(content: mark).cgImage
+    }
+}
+
 // A two-segment checkmark with the long, lifted upstroke from the app icon.
 // Coordinates are normalized to the layout rect so trim() draws it in order
 // (left tip → valley → top-right).
-struct CheckShape: Shape {
-    static func stroke(progress: CGFloat) -> CGPath {
-        CheckShape().path(in: CGRect(x: 0, y: 0, width: 140, height: 158))
-            .trimmedPath(from: 0, to: progress).cgPath
-    }
-
+private struct CheckShape: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let w = rect.width, h = rect.height
