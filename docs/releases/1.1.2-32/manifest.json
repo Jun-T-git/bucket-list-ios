@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "version": "1.1.2",
+  "build": "32",
+  "source_commit": "f95afa17d744566665f9d4448aec003cb01a66f3",
+  "source_ref": "codex/wishes-capture-tf32",
+  "checked_at": "2026-12-22T18:37:18+09:00",
+  "tools": {
+    "xcode": "26.6 (17F113)",
+    "simulator": "iOS 26.5"
+  },
+  "source_sha256": {
+    "BucketList.xcodeproj/project.pbxproj": "dfa545a5dad0c0e90d0747ec929e7a9455cb5997a2960bf977ab581aab5e66c6",
+    "BucketList.xcodeproj/project.xcworkspace/contents.xcworkspacedata": "7f3b00b5c3fdb45242d7b87e1e5c4e25d1fa8129a16c94295ecc4e8ea2235c5f",
+    "BucketList.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved": "08b829c1443e88523d2708a449fe6d46a353bce504006778fa847652e6ee2d2d",
+    "BucketList.xcodeproj/xcshareddata/xcschemes/BucketListTests.xcscheme": "bec7ed689937f10099bcb965e91ad11a24313b395ed86f3f3e6c40ab062a6acd",
+    "BucketList/AddEditSheet.swift": "352314973ff0d35e0643a82b40ec417d3493edab1170e0d5a16a61997ae60df4",
+    "BucketList/Analytics.swift": "beecf417a040585bc8e1c7b05461380005ff0bdf0171a38181411c4c7d1804ee",
+    "BucketList/Assets.xcassets/AccentColor.colorset/Contents.json": "f1d3bdb613ddebcb51db80b754b827154a10ccb4790499fe024aa834642bf32e",
+    "BucketList/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f104707275145241b4ccb6aacaae7e4076fe2b56ec07868d6e2e8a7b49cc7a46",
+    "BucketList/Assets.xcassets/AppIcon.appiconset/Contents.json": "3725fefca1cc2f15dcff52b03b7db47884c8141e5be1d4e559367b76117f8c48",
+    "BucketList/Assets.xcassets/Contents.json": "0fd49ba3c3585c709678e0046a821c3c60685ec7063720d30d3a3448be3a208b",
+    "BucketList/BucketList.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "BucketList/BucketListApp.swift": "239ac1c44b7528c3a9a305420d49a47a35b828df075153afbe4b1f66f1a65d21",
+    "BucketList/Capture/CandidateGenerator.swift": "b230aeb6ba683adc90814a8d6a4798bab2c6990d3659f1cfda4a011824d4c183",
+    "BucketList/Capture/DeferredCapture.swift": "a3f9e9a6b65157eaa70098fbcd13371b884d477c4b943942d85ce677c2afdfaa",
+    "BucketList/Capture/ImageWish.swift": "b42aa05decce6af75fdd695947399a250681dab01bee5333b33f6fc5d9066657",
+    "BucketList/Capture/ItemCandidate.swift": "cce93cd851a6cf49b0dcb2b7cc2ce7bb51fe6e39b92eb2138de951b5d312c284",
+    "BucketList/Capture/OnDeviceModel.swift": "71a89f76eea3bc3ff19d8dd071e660c8dfeefc443a7faf661262a1241ec1d63c",
+    "BucketList/Capture/RuleBasedCandidate.swift": "7b7684f9955965aab75c7eaa0aba463dbe8d0696755234f2455f23fd3a5adddb",
+    "BucketList/Capture/ScreenshotCapture.swift": "09dbce838ae0501f6db67064c93e581f1369fa8e2d15e66d9ae9a3bb0e73237b",
+    "BucketList/Capture/SharedInput.swift": "e5aca22c69e048a5208d563f65dd05d52a680b88e30ad66c4118afaf6d416d70",
+    "BucketList/Capture/URLMetadata.swift": "72b4c44c7a29b381a08eae746d760a7f8aa577d27700dc7ed2ee66f743ee3684",
+    "BucketList/Components.swift": "27abc93c9afccf70b84b8200e75f08c0621667751a3abe31db3eb498495d28ff",
+    "BucketList/ContentView.swift": "2da5c2cceffb60a69e0c773305a3c402fb7fcf07b536f8f68349356b41e32a89",
+    "BucketList/DetailSheet.swift": "d09a55cccf748c1f720fa51cb5afddf6c61439384d504f9b8197666cc4d18c34",
+    "BucketList/FilterSheet.swift": "83b0470bc5f762931906a859b2eda6d36ed73addfd1c41b05d87871406e48078",
+    "BucketList/GoogleService-Info.plist": "ac6e42eb1fee29b259eac93bb0647c853fb3dfba6c1fdbab4c1712b5bbcf2b37",
+    "BucketList/HomeView.swift": "b83134aea5d25dd763fb8ed6c1f6909cac9855c7cf2cb86c45ba1609f2a51756",
+    "BucketList/Info.plist": "85bb8963c4a9618a4526082e1d0e1b4f6512ca78ca66ed3470a00ffb3ef5c73d",
+    "BucketList/ItemForm.swift": "42295763ed1a6fceafe31da96adfb758e4b0d9ea70daa713bf60d34bb6ff236c",
+    "BucketList/Memory.swift": "89df5a7da2bb02d61b6128408a682d43a6ed9c3e015dc3eff9e362f6c11bf417",
+    "BucketList/Models.swift": "46b4720e7ab6996395ca1a06cbdd60c49f8435cbc5a01dbe2aa507393e05c3f9",
+    "BucketList/OnboardingView.swift": "8dbe2830e961ed2d73ad1c052e5800175ba5643c8ecf24810af2af7883b4639c",
+    "BucketList/PaywallView.swift": "e044da48de4d3536874b5ec3a6b5513276f92c120bf34210e629421b56e14cc4",
+    "BucketList/Preview Content/Preview Assets.xcassets/Contents.json": "0fd49ba3c3585c709678e0046a821c3c60685ec7063720d30d3a3448be3a208b",
+    "BucketList/PrivacyInfo.xcprivacy": "4e1eb6948efd5ab529527615a1f3e91b5e66d5e81742790754276da366dec7b6",
+    "BucketList/ProStore.swift": "57ebb7aafb7a4ae988d80339b017852c915ee9337048fb95521e52e4491dfb0f",
+    "BucketList/Products.storekit": "2e8c01c8559c7acfc52f289e5d4a661046d601a7c72aa30e1e1fd408cd81bce4",
+    "BucketList/Recap.swift": "86e2811d6cd869f18fe851250813aa72297d9e91c107f7d576454eef8f63f3be",
+    "BucketList/RecapMovie.swift": "4a843eef35d833f88ec7b067f1fa5b61dd9a9d768ffe41f1dedc05f1f1b6d0ae",
+    "BucketList/RecapSelection.swift": "94b60143161c1d354d67e59a5c90a5051d7c94ae8c1a1b14dbae168e3a122d51",
+    "BucketList/ReportView.swift": "689cc4fae58e08de6f8a0c6db0a2d6555d1ded6a9f81d32f8895565921efbd18",
+    "BucketList/SelectAllTextField.swift": "f4be53061d4955d53fd5500e9e6094df008d2da064c2df6cab97a42df5b273ed",
+    "BucketList/SettingsView.swift": "7a2c7a1be4c5c75052b8de418118bfb246147968f5bc10524f5fcf81dc5c3dd1",
+    "BucketList/SplashView.swift": "e081ca4bad11c56463ae7337c1dd7e6f754ddc9de9b4bad05c92b2809d0342d2",
+    "BucketList/Stroll.m4a": "6a23deafa108afbf05bb77be61d1686b4b81161e20450a55e957b1647e449aae",
+    "BucketList/Sunlit.m4a": "84b20be6288f7f240ebc21cd2cc351a65351dc4e793e59c3ad070969b6a30440",
+    "BucketList/Theme.swift": "0145c448052270bffaac4de3f6e74f1b0dbe25cc6187f8edce697bd84bc4fa97",
+    "BucketList/Together.m4a": "ad083aad056877639ed56f667d519c0fb119371e7d69adb0aa3d12ebed62d5fa",
+    "ShareExtension/Info.plist": "e13905ddd8e46aa81413f9772f5e2d264c44eb998eb628b9625e670599f461e3",
+    "ShareExtension/PrivacyInfo.xcprivacy": "9f3e8fc6cfa7f13e84760a14be347f76a5ed2ec86507d7d4062906e521769b1a",
+    "ShareExtension/ShareComposeView.swift": "99118671210ad60c26e8401469c51d076103c6f090099d500eda72273332d00d",
+    "ShareExtension/ShareExtension.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "ShareExtension/ShareViewController.swift": "dac65520fce21630a740b27ca075105fb1dd168b2fec5ff1e5380ed0e5c27108",
+    "WidgetExtension/Info.plist": "228e94e81164c1de524699514a01acb24031dfeef4c1a9bf3ad34a9efddd8afe",
+    "WidgetExtension/PrivacyInfo.xcprivacy": "1d8e0c58aacc1fe2c65f14822b2900fcec94bc74cca779e3c4a0d089faa1178e",
+    "WidgetExtension/WidgetExtension.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "WidgetExtension/WishesWidget.swift": "b18c44b186de975ff1f50dc69000646d83797557a673117f297ff03d4e394086",
+    "WidgetExtension/WishesWidgetViews.swift": "1bd1cb44a1f6a0b0e0dae581f97acb26c92b17f0413ba7dc5220e2efacb8bfe1",
+    "scripts/ExportOptions.plist": "2fd4ebc209ba818b34c5c8bbcf82854b0b928151446fb581cdf5a1300c54a1a8"
+  },
+  "archive": {
+    "teratech.BucketList": {
+      "binary_sha256": "643e30d1fa5e76bf1ebd0c1b68b7b3969f4720662e9f3681352549a73ea02378",
+      "signature_verified": true
+    },
+    "teratech.BucketList.Widget": {
+      "binary_sha256": "e20a490aedfb3e4bee0130cdc5765a4803d633c1d3cd9622ee6b30f489a5a63c",
+      "signature_verified": true
+    },
+    "teratech.BucketList.ShareExtension": {
+      "binary_sha256": "e85d06668b0279bdba2dfa37f557f69b38f2a2c43e095567dfcb288b8d791bcd",
+      "signature_verified": true
+    }
+  },
+  "verification": {
+    "typecheck": true,
+    "simulator_build": true,
+    "passed": 172,
+    "skipped": [
+      "compareOnDeviceImageRoutes"
+    ],
+    "share_sheet": [
+      "公開投稿4件と別短縮リンク1件のタイトル一致と保存ボタン有効化を確認",
+      "合成した投稿3件とスクリーンショット2件の共有、タイトル一致と保存を確認"
+    ],
+    "app_input": "公開投稿4件でURL入力から反映後のタイトルまで一致",
+    "mac_synthetic_links": "8件の合成URLからタイトルとタグを出力。SNSへの通信なし。",
+    "limitations": [
+      "Xcode 26.6のためiOS 27画像直接入力は含まない。",
+      "iOS 27.2.1実機は未検証。公開投稿のUI検証は追跡クエリを除いたURLで保存直前まで。"
+    ],
+    "mac_regression": {
+      "test": "合成投稿50件。MacでURL取得後の候補を評価。調整に使用した例を含み、未知投稿への精度ではない。単一店舗26件は期待店名の包含、その他24件は「に行く」の誤付与のみを評価。",
+      "result": "found 25 of 26 false visits 0 of 24"
+    }
+  },
+  "testflight": {
+    "processing": "VALID",
+    "internal_state": "IN_BETA_TESTING",
+    "existing_internal_group_has_build": true,
+    "testers": 1,
+    "external_state": "READY_FOR_BETA_SUBMISSION",
+    "public_release": false
+  },
+  "warnings": [
+    "iOS 26.5 SDK使用に対する2027年4月以降の要件変更予告。",
+    "依存SDKのdSYMに関する警告あり。本体と両拡張のdSYMはアーカイブ内に存在。"
+  ]
+}
