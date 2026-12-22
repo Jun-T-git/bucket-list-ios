@@ -59,14 +59,14 @@ enum RecapSelection {
 
     struct Candidate {
         let item: BucketItem
-        let day: Date
+        let month: Date
         let importance: Double
         let tags: Set<String>
         init(_ item: BucketItem) {
             self.item = item
             let done = item.doneAt ?? .distantPast
-            day = Calendar.current.startOfDay(for: done)
-            let age = BucketItem.parseSavedAt(item.savedAt).map { max(0, done.timeIntervalSince($0)/86400) } ?? 0
+            month = Recap.monthStart(done)
+            let age = BucketItem.parseSavedAt(item.savedAt).map { max(0, Recap.monthStart(done).timeIntervalSince(Recap.monthStart($0))/86400) } ?? 0
             let priority: Double = item.priority == .top ? 2.4 : item.priority == .maybe ? 1 : 0
             importance = priority + 2 * min(1, log1p(age/30) / log(13))
             tags = Set(item.tags)
@@ -140,7 +140,7 @@ enum RecapSelection {
 
     static func rank(_ pool: [Candidate], media: [String: Media]) -> [BucketItem] {
         guard let first = pool.first, let last = pool.last else { return [] }
-        let span = max(86400, last.day.timeIntervalSince(first.day))
+        let span = max(86400, last.month.timeIntervalSince(first.month))
         func info(_ c: Candidate) -> Media? { c.item.memoryID.flatMap { media[$0] } }
         func visual(_ c: Candidate) -> Bool { c.item.memoryID != nil && info(c)?.missing != true }
         let hasPictures = pool.contains(where: visual)
@@ -161,26 +161,26 @@ enum RecapSelection {
                 if asset?.missing == true { score -= 1.0 }
                 let quality = asset?.picture?.quality ?? 0.35
                 score += shot ? quality * 1.75 : 0
-                let edge = min(c.day.timeIntervalSince(first.day), last.day.timeIntervalSince(c.day)) / span
+                let edge = min(c.month.timeIntervalSince(first.month), last.month.timeIntervalSince(c.month)) / span
                 if shot && edge < 0.16 { score += 0.5 + quality }
-                var distance = span, sameDay = 0, sameTopic = 0
+                var distance = span, sameMonth = 0, sameTopic = 0
                 var similar = false
                 for other in picks {
-                    distance = min(distance, abs(c.day.timeIntervalSince(other.day)))
-                    if c.day == other.day { sameDay += 1 }
+                    distance = min(distance, abs(c.month.timeIntervalSince(other.month)))
+                    if c.month == other.month { sameMonth += 1 }
                     if !c.tags.isDisjoint(with: other.tags) { sameTopic += 1 }
                     if let photo = asset?.picture, let prior = info(other)?.picture,
                        asset?.video == info(other)?.video, photo.resembles(prior) { similar = true }
                 }
                 if similar { continue }
-                // Avoid turning a multi-day recap into a long burst from one outing.
-                if sameDay >= 3 && first.day != last.day { continue }
-                score += 4 * min(1, distance * 6 / span)
-                score -= Double(sameDay) * 5 + Double(min(3, sameTopic)) * 0.65
+                // A batch check-off can represent many different experiences in one month.
+                score += 3 * min(1, distance * 6 / span)
+                score -= Double(min(3, sameMonth)) * 0.65 + Double(min(3, sameTopic)) * 0.65
                 if asset?.video == true {
                     score += picks.contains { info($0)?.video == true } ? 0 : 1.7
-                    if let neighbor = picks.min(by: { abs($0.day.timeIntervalSince(c.day)) < abs($1.day.timeIntervalSince(c.day)) }),
-                       info(neighbor)?.video == true { score -= 1.8 }
+                    if picks.contains(where: {
+                        info($0)?.video == true && abs($0.month.timeIntervalSince(c.month)) <= distance
+                    }) { score -= 1.8 }
                 }
                 if score > high { high = score; best = c }
             }

@@ -95,7 +95,7 @@ enum RecapMovie {
             if !needsImage || thumbnails[item.id] != nil { items.append(item) }
         }
         guard !items.isEmpty else { throw Unavailable() }
-        let dates = film.range
+        let dates = film.dates(for: film.style)
         let caption = film.caption(included: items.count)
         let gallery: [UIImage] = film.style == .album || film.style == .path
             ? highlights(items, thumbnails: thumbnails, limit: 3).map { index in
@@ -137,7 +137,7 @@ enum RecapMovie {
         defer { if writer.status == .writing { writer.cancelWriting() } }
         guard let pool = sink.pixelBufferPool else { throw Failure.encoding }
         let context = CIContext(options: [.cacheIntermediates: false])
-        let pages: RecapPages?
+        var pages: RecapPages?
         switch film.style {
         case .album, .path: pages = nil
         case .scrapbook, .calendar, .gallery:
@@ -265,6 +265,14 @@ enum RecapMovie {
                 }
                 if frame % 6 == 0 { await progress(0.1 + 0.85 * Double(number + 1) / Double(length)) }
             }
+            // Keep the last visible video frame on the sheet as the camera moves away.
+            if motion, film.style == .scrapbook, let item, let still {
+                let scale = min(1, 640 / max(still.extent.width, still.extent.height))
+                let small = still.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                if let cg = context.createCGImage(small, from: small.extent) {
+                    pages?.thumbnails[item.id] = UIImage(cgImage: cg)
+                }
+            }
         }
         input.markAsFinished()
         await writer.finishWriting()
@@ -374,10 +382,12 @@ enum RecapMovie {
                     text(String(format: "%02d   /   %02d", index, count), y: 140, size: 20, spacing: 3, left: path)
                 }
                 let y: CGFloat = hasMedia ? (full ? 915 : 1020) : 500
-                text(Recap.month(date), y: y, size: 27, face: "Baskerville-Italic", spacing: 2, left: path)
+                if !dates.isEmpty {
+                    text(Recap.month(date), y: y, size: 27, face: "Baskerville-Italic", spacing: 2, left: path)
+                }
                 if titles {
                     let title = item.title.replacingOccurrences(of: "\n", with: " ")
-                    text(title, y: y + 46, size: hasMedia ? 28 : 40, face: "HiraMinProN-W3", spacing: 1.2, left: path, height: hasMedia ? 81 : 225)
+                    text(title, y: y + (dates.isEmpty ? 18 : 46), size: hasMedia ? 28 : 40, face: "HiraMinProN-W3", spacing: 1.2, left: path, height: hasMedia ? 81 : 225)
                 }
             }
         }
@@ -437,13 +447,13 @@ enum RecapMovie {
                                                           y: area.midY - image.extent.midY * z).scaledBy(x: z, y: z)
                         scene = image.transformed(by: transform).cropped(to: area).composited(over: scene)
                     }
-                    let art = artwork(style: style, dates: film.range, item: primary, index: 1, count: film.items.count,
+                    let art = artwork(style: style, dates: film.dates(for: style), item: primary, index: 1, count: film.items.count,
                                       hasMedia: image != nil, full: image != nil && area == canvas,
                                       titles: film.titles, gallery: [])
                     let small = art.composited(over: scene).transformed(by: CGAffineTransform(scaleX: 0.35, y: 0.35))
                     return ctx.createCGImage(small, from: small.extent).map { UIImage(cgImage: $0) }
                 }
-                let pages = RecapPages(style: style, items: style == .gallery ? sample : Array(sample.prefix(5)), thumbnails: shots, titles: film.titles, dates: film.range)
+                let pages = RecapPages(style: style, items: sample, thumbnails: shots, titles: film.titles, dates: film.dates(for: style))
                 guard let c = CGContext(data: nil, width: 252, height: 448, bitsPerComponent: 8, bytesPerRow: 0,
                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
                 else { return nil }
@@ -508,12 +518,52 @@ enum RecapMovie {
     }
 }
 
+// One continuous sheet. Reverse alternate rows so adjacent memories stay neighbors.
+struct ScrapbookLayout {
+    let centers: [CGPoint]
+    let overview: CGFloat
+
+    init(count: Int) {
+        let columns = count == 1 ? 1 : count <= 6 ? 2 : count <= 12 ? 3 : 4
+        let rows = (count + columns - 1) / columns
+        overview = min(1.25, 654 / CGFloat(columns * 314), 866 / CGFloat(rows * 347))
+        centers = (0..<count).map { k in
+            let row = k / columns
+            let column = row.isMultiple(of: 2) ? k % columns : columns - 1 - k % columns
+            let dx = CGFloat(column) - CGFloat(columns - 1) / 2
+            let dy = CGFloat(rows - 1) / 2 - CGFloat(row)
+            return CGPoint(x: dx * 314 + 9 * sin(CGFloat(k) * 3.4),
+                           y: dy * 347 + 13 * cos(CGFloat(k) * 2.2))
+        }
+    }
+
+    func camera(scene: Int, t: CGFloat) -> (center: CGPoint, scale: CGFloat) {
+        let closing = scene > centers.count
+        let opening = scene == 1
+        if scene == 0 { return (.zero, overview) }
+        let focus: CGFloat = 2.03
+        let x = min(1, max(0, t / (closing ? 0.53 : opening ? 0.42 : 0.32)))
+        let p = x * x * (3 - 2 * x)
+        if opening || closing {
+            let f = closing ? 1 - p : p
+            let target = centers[closing ? centers.count - 1 : 0]
+            let scale = overview + (focus - overview) * f
+            // Interpolate in screen space, keeping the target visible during the zoom.
+            let ratio = focus * f / scale
+            return (CGPoint(x: target.x * ratio, y: target.y * ratio), scale)
+        }
+        let a = centers[scene - 2], b = centers[scene - 1]
+        let center = CGPoint(x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p)
+        return (center, focus - 0.32 * sin(p * .pi))
+    }
+}
+
 // Artwork uses a 720 × 1280 canvas, with a bottom-left origin. Flip only UIKit
 // drawing operations so photos (including their EXIF orientation) and type stay upright.
 private struct RecapPages {
     let style: Recap.Style
     let items: [BucketItem]
-    let thumbnails: [Int: UIImage]
+    var thumbnails: [Int: UIImage]
     let titles: Bool
     let dates: String
     var caption = ""
@@ -681,168 +731,83 @@ private struct RecapPages {
             c.setShadow(
                 offset: CGSize(width: 2, height: -7), blur: 17, color: UIColor.black.withAlphaComponent(0.23).cgColor)
         }
-        // The closing shot brings together every page, including the first
-        // entries of long films. Only thumbnails are needed at this scale.
-        if j == end, items.count > 5, style == .scrapbook {
-            fill(box, paper)
-            let columns = items.count <= 9 ? 3 : 4
-            let rows = (items.count + columns - 1) / columns
-            let step = 656 / D(columns)
-            let height = min(step * 1.28, 870 / D(rows))
-            let side = step - 22
-            label("Wishes", 360, 1156, 78, hand, ink)
-            for n in items.indices {
-                let row = n / columns
-                let onRow = min(columns, items.count - row * columns)
-                let x = 360 + (D(n % columns) - D(onRow - 1) / 2) * step
-                let y = 640 + (D(rows - 1) / 2 - D(row)) * height
-                let reveal = ease((t - D(n) / D(items.count) * 0.38) * 3.8)
-                c.saveGState()
-                c.setAlpha(reveal)
-                c.translateBy(x: x, y: y - (1 - reveal) * 48)
-                let h = height - 24
-                let cell = CGRect(x: -side / 2, y: -h / 2, width: side, height: h)
-                c.rotate(by: sin(D(n) * 5.2 + 1) * 0.07)
-                c.saveGState()
-                shadow()
-                fill(cell.insetBy(dx: -5, dy: -5), .white)
-                c.restoreGState()
-                photo(n, cell)
-                let tape = [blue, orange, ink][n % 3].withAlphaComponent(0.66)
-                fill(CGRect(x: -24, y: h / 2 - 5, width: 48, height: 15), tape)
-                c.restoreGState()
-            }
-            label(caption, 360, 149, 27, jp, ink, 2)
-            label(dates, 360, 103, 19, mono, ink, 1)
-            return
-        }
-        let spread = style == .gallery ? items.indices : Recap.spread(for: current, count: items.count)
-        let start = spread.lowerBound
-        let count = spread.count
-        let i = current - start
-        let firstOnPage = j == start + 1
-        let pageRange = spread == items.indices ? dates : Recap([items[start], items[spread.upperBound - 1]]).range
+        let count = items.count
+        let i = current
         if style == .scrapbook {
             fill(box, paper)
-            let layouts: [(D, D, D)]
-            switch count {
-            case 1: layouts = [(360, 630, 0.09)]
-            case 2: layouts = [(245, 808, 0.1), (461, 476, -0.09)]
-            case 3: layouts = [(214, 842, 0.11), (506, 637, -0.12), (213, 366, 0.064)]
-            case 4: layouts = [(199, 829, 0.115), (511, 762, -0.12), (222, 416, -0.087), (507, 368, 0.108)]
-            default:
-                layouts = [
-                    (199, 895, 0.115), (511, 824, -0.12), (226, 581, -0.087), (507, 430, 0.108), (213, 261, 0.081),
-                ]
-            }
-            let colors = [orange, blue, ink, orange, blue]
-            let u = ease((t + 0.01) / 0.32)
-            let last = layouts[max(0, i - 1)]
-            let here = layouts[i]
-            var cx = last.0 + (here.0 - last.0) * u
-            var cy = last.1 + (here.1 - last.1) * u
-            var zoom = 2.03 - 0.49 * sin(u * D.pi)
-            if j == 0 {
-                cx = 360
-                cy = 640
-                zoom = 1.04 + 0.03 * t
-            }
-            if firstOnPage {
-                cx = 360 + (here.0 - 360) * u
-                cy = 640 + (here.1 - 640) * u
-                zoom = 1.07 + 0.96 * u
-            }
-            if j == end {
-                cx = here.0 + (360 - here.0) * u
-                cy = here.1 + (640 - here.1) * u
-                zoom = 2.03 - 1.03 * u
-            }
+            let layout = ScrapbookLayout(count: count)
+            let camera = layout.camera(scene: j, t: t)
+            let visible = CGRect(x: camera.center.x - 360 / camera.scale, y: camera.center.y - 640 / camera.scale,
+                                 width: 720 / camera.scale, height: 1280 / camera.scale)
+            c.saveGState()
             c.translateBy(x: 360, y: 640)
-            c.scaleBy(x: zoom, y: zoom)
-            c.translateBy(x: -cx, y: -cy)
-            c.setFillColor(ink.withAlphaComponent(0.123).cgColor)
-            for y in stride(from: -140, through: 1460, by: 18) {
-                for x in stride(from: -140, through: 860, by: 18) {
+            c.scaleBy(x: camera.scale, y: camera.scale)
+            c.translateBy(x: -camera.center.x, y: -camera.center.y)
+            c.setFillColor(ink.withAlphaComponent(0.11).cgColor)
+            for y in stride(from: floor(visible.minY / 20) * 20, through: visible.maxY, by: 20) {
+                for x in stride(from: floor(visible.minX / 20) * 20, through: visible.maxX, by: 20) {
                     c.fillEllipse(in: CGRect(x: x, y: y, width: 2, height: 2))
                 }
             }
-            let wide = 1 - ease((zoom - 1.07) / 0.45)
-            c.saveGState()
-            c.setAlpha(wide)
-            label(j == end ? caption : pageRange, 358, 1184, 24, j == end ? jp : hand, orange, 1)
-            label(j == end ? dates : "Dear days", 355, 1119, j == end ? 27 : 84, hand, ink)
-            star(102, 1147, 20, blue)
-            star(601, 1162, 13, orange)
-            line(CGPoint(x: 231, y: 1078), CGPoint(x: 498, y: 1086), orange, 3)
-            c.restoreGState()
-            func card(_ k: Int, _ preview: Bool) {
-                let (x, y, angle) = layouts[k]
-                let p = preview ? ease((t - 0.04 * D(k)) * 3.6) : (k == i && j < end ? ease((t - 0.09) * 4.8) : 1)
-                if p <= 0 { return }
-                let col = colors[k]
+            for k in items.indices {
+                let center = layout.centers[k]
+                guard visible.insetBy(dx: -200, dy: -210).contains(center) else { continue }
+                let p = j == 0 ? ease((t - D(k) / D(count) * 0.36) * 3.7) : 1
+                guard p > 0 else { continue }
+                let angle = [0.085, -0.092, 0.047, -0.058, 0.091][k % 5] as D
+                let col = [orange, blue, ink, orange, blue][k % 5]
                 c.saveGState()
-                c.translateBy(x: x + (1 - p) * (k % 2 == 0 ? -175 : 175), y: y + 245 * (1 - p))
-                c.rotate(by: angle + (1 - p) * 0.31)
+                c.translateBy(x: center.x, y: center.y + 90 * (1 - p))
+                c.rotate(by: angle + (1 - p) * 0.18)
                 c.setAlpha(p)
-                let r = CGRect(x: -143, y: -159, width: 286, height: 318)
                 c.saveGState()
                 shadow()
-                fill(r, .white)
+                fill(CGRect(x: -143, y: -159, width: 286, height: 318), .white)
                 c.restoreGState()
-                photo(start + k, CGRect(x: -134, y: -103, width: 268, height: 253))
+                let hasCaption = titles && image(k) != nil
+                let bottom: D = dates.isEmpty && !hasCaption ? -150 : -103
+                photo(k, CGRect(x: -134, y: bottom, width: 268, height: 150 - bottom))
+                if !dates.isEmpty, let date = items[k].doneAt {
+                    label(Recap.month(date), hasCaption ? -98 : 0, -131, 15, hand, col)
+                }
+                if hasCaption {
+                    label(items[k].title, dates.isEmpty ? 0 : 36, -131, dates.isEmpty ? 15 : 13.3,
+                          "HiraginoSans-W4", ink, 0.6, width: dates.isEmpty ? 251 : 185, lines: 2)
+                }
                 c.saveGState()
-                c.setAlpha((k == i || preview) ? p : wide)
-                let n = start + k
-                let caption = titles && image(n) != nil
-                if let date = items[n].doneAt {
-                    let day = calendar.component(.day, from: date)
-                    let month = calendar.component(.month, from: date)
-                    label(
-                        String(months[month - 1].prefix(3)) + " " + String(day), caption ? -98 : 0, -131, 16, hand, col)
+                c.translateBy(x: 0, y: 157)
+                c.rotate(by: -angle * 1.55)
+                fill(CGRect(x: -50, y: -12, width: 100, height: 24), col.withAlphaComponent(0.73))
+                for n in 0..<9 {
+                    line(CGPoint(x: -49 + 11 * n, y: -12), CGPoint(x: -40 + 11 * n, y: 12),
+                         cream.withAlphaComponent(0.39), 2)
                 }
-                if caption { label(items[n].title, 36, -131, 13.3, "HiraginoSans-W4", ink, 0.6, width: 185, lines: 2) }
                 c.restoreGState()
-                if preview || j > start + k + 1 || t > 0.33 {
-                    c.saveGState()
-                    c.translateBy(x: 0, y: 157)
-                    c.rotate(by: -angle * 1.55)
-                    fill(CGRect(x: -50, y: -12, width: 100, height: 24), col.withAlphaComponent(0.73))
-                    for n in 0..<9 {
-                        line(
-                            CGPoint(x: -49 + 11 * n, y: -12), CGPoint(x: -40 + 11 * n, y: 12),
-                            cream.withAlphaComponent(0.39), 2)
-                    }
-                    c.restoreGState()
-                }
-                if preview || j > start + k + 1 || t > 0.49 {
-                    let sign: D = k % 2 == 0 ? -1 : 1
-                    star(133 * sign, -89, 23, col)
-                    star(153 * sign, -64, 9, col)
-                }
+                let sign: D = k.isMultiple(of: 2) ? -1 : 1
+                star(133 * sign, -89, 21, col)
+                star(153 * sign, -64, 9, col)
                 c.restoreGState()
             }
+            c.restoreGState()
             if j == 0 {
-                for k in 0..<count { card(k, true) }
-                c.saveGState()
-                c.translateBy(x: 360, y: 624)
+                c.setAlpha(1 - ease((t - 0.74) / 0.24))
+                label(dates, 360, 1158, 25, hand, orange, 1)
+                c.translateBy(x: 360, y: 630)
                 c.rotate(by: 0.069)
                 shadow()
                 fill(CGRect(x: -209, y: -47, width: 418, height: 94), cream)
                 label("わたしの叶えたこと", 0, 0, 30, jp, ink, 3)
-                c.restoreGState()
-                fill(
-                    CGRect(x: -200, y: -100, width: 1200, height: 1600),
-                    paper.withAlphaComponent(ease((t - 0.86) * 7.5)))
-            } else {
-                for k in 0...i { card(k, false) }
-                c.setAlpha(wide)
-                label("Wishes", 523, 157, 53, hand, blue)
-                orbit(522, 155, 119, 46, blue, j == end ? ease((t - 0.35) * 3) : 0)
-                if firstOnPage {
-                    fill(CGRect(x: -200, y: -100, width: 1200, height: 1600), paper.withAlphaComponent(1 - ease(t * 7)))
-                }
+            } else if j == end {
+                c.setAlpha(ease((t - 0.4) / 0.25))
+                label("Wishes", 360, 1160, 70, hand, blue)
+                orbit(360, 1156, 144, 52, blue, ease((t - 0.57) * 3))
+                label(caption, 360, dates.isEmpty ? 119 : 148, 26, jp, ink, 1)
+                label(dates, 360, 96, 20, mono, ink, 1)
             }
         } else if style == .calendar {
+            let sameMonth = (2..<end).contains(j) && items[j-2].doneAt.flatMap { previous in
+                items[j-1].doneAt.map { calendar.isDate(previous, equalTo: $0, toGranularity: .month) }
+            } == true
             func page(_ n: Int) {
                 fill(box, paper)
                 if n == 0 || n == end {
@@ -859,45 +824,36 @@ private struct RecapPages {
                     let years = dates.split(separator: "–").map { $0.trimmingCharacters(in: .whitespaces).prefix(4) }
                     let year = Set(years).count == 1 ? String(years[0]) : "Calendar"
                     label(n == 0 ? year : "Wishes", 360, 385, n == 0 && year.count == 4 ? 156 : 115, italic, ink)
-                    label(n == 0 ? "叶えた日のカレンダー" : caption, 360, 260, 28, jp, ink, 3)
+                    label(n == 0 ? "思い出のカレンダー" : caption, 360, 260, 28, jp, ink, 3)
                     label(dates, 360, 166, 21, mono, ink, 2)
                     if n == end { orbit(360, 166, dates.count > 8 ? 190 : 86, 32, orange, ease((t - 0.25) * 3)) }
                 } else if let date = items[n - 1].doneAt {
                     let month = calendar.component(.month, from: date)
-                    let day = calendar.component(.day, from: date)
-                    let days = calendar.range(of: .day, in: .month, for: date)?.count ?? 31
-                    let offset = (calendar.component(.weekday, from: date) - day + 35) % 7
                     photo(n - 1, CGRect(x: 0, y: 673, width: 720, height: 607), 1.017 + 0.06 * t)
                     label(months[month - 1], 360, 603, 69, italic, ink)
                     label(String(calendar.component(.year, from: date)), 94, 601, 19, mono, ink, 2)
                     label(String(format: "%02d", month), 622, 601, 21, mono, orange, 2)
                     line(CGPoint(x: 59, y: 551), CGPoint(x: 661, y: 551), ink, 1.4)
-                    for k in 0..<7 {
-                        label(
-                            ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][k], 102 + D(k) * 86, 519, 15, sans,
-                            k == 0 ? orange : ink, 2)
-                    }
-                    let progress = n == j ? ease((t - 0.26) * 4.8) : 1
-                    let earlier = Set(
-                        items.prefix(n - 1).compactMap { item -> Int? in
-                            guard let other = item.doneAt, calendar.isDate(other, equalTo: date, toGranularity: .month)
-                            else { return nil }
-                            return calendar.component(.day, from: other)
-                        })
-                    for k in 0..<days {
-                        let q = k + offset
-                        let x = 102 + D(q % 7) * 86
-                        let y = 473 - D(q / 7) * 45
-                        label(String(k + 1), x, y, 23, sans, q % 7 == 0 ? orange : ink)
-                        if day == k + 1 {
-                            orbit(x, y, 28, 18, orange, progress)
+                    let progress = sameMonth ? 1 : ease((t - 0.18) / 0.24)
+                    let earlier = Set(items.prefix(n - 1).compactMap { item -> Int? in
+                        guard let other = item.doneAt, calendar.isDate(other, equalTo: date, toGranularity: .year)
+                        else { return nil }
+                        return calendar.component(.month, from: other)
+                    })
+                    for k in 0..<12 {
+                        let x = 135 + D(k % 4) * 150
+                        let y = 473 - D(k / 4) * 91
+                        let active = k + 1 == month
+                        label(String(k + 1) + "月", x, y, 27, jp, active ? orange : ink, 1)
+                        if active {
+                            orbit(x, y, 47, 28, orange, progress)
                         } else if earlier.contains(k + 1) {
                             c.setFillColor(orange.withAlphaComponent(0.76).cgColor)
-                            c.fillEllipse(in: CGRect(x: x - 3, y: y - 20, width: 6, height: 6))
+                            c.fillEllipse(in: CGRect(x: x - 3, y: y - 29, width: 6, height: 6))
                         }
                     }
                     c.saveGState()
-                    c.setAlpha(progress)
+                    c.setAlpha(sameMonth ? ease((t - 0.09) / 0.13) : progress)
                     star(95, 155, 10, orange)
                     star(625, 155, 10, orange)
                     let caption =
@@ -908,13 +864,20 @@ private struct RecapPages {
                 }
             }
             page(j)
-            let sameMonth = (2..<end).contains(j) && items[j-2].doneAt.flatMap { previous in
-                items[j-1].doneAt.map { calendar.isDate(previous, equalTo: $0, toGranularity: .month) }
-            } == true
-            if let previous, sameMonth && t < 0.18 {
+            if let previous, sameMonth && t < 0.24 {
+                // Reveal the new print beneath the fixed binding. No overlapping faces or zoom reset.
+                let edge = 720 * (1 - ease(t / 0.24))
                 c.saveGState()
-                c.clip(to: CGRect(x: 0, y: 673, width: 720, height: 607))
-                c.setAlpha(1 - ease(t / 0.18))
+                c.clip(to: CGRect(x: 0, y: 673, width: edge, height: 607))
+                c.draw(previous, in: box)
+                c.restoreGState()
+                if edge > 1 && edge < 719 {
+                    fill(CGRect(x: edge - 1.5, y: 673, width: 3, height: 607), paper)
+                }
+                // Hold the previous annotation until the photo starts changing.
+                c.saveGState()
+                c.clip(to: CGRect(x: 0, y: 0, width: 720, height: 230))
+                c.setAlpha(1 - ease(t / 0.12))
                 c.draw(previous, in: box)
                 c.restoreGState()
             } else if let previous, !sameMonth && j > 0 && t < 0.24 {
@@ -954,16 +917,16 @@ private struct RecapPages {
                 return CGRect(x: 10 + 354 * cells[k].0, y: 13 + 421 * cells[k].1, width: 346, height: 412)
             }
             if count > 5 {
-                label(j == end ? "Wishes" : "A little gallery", 360, j == end ? 1217 : 1187, 66, italic, ink)
+                label(j == end ? "Wishes" : "A little gallery", 360, (j == end ? 1217 : 1187) - (dates.isEmpty ? 20 : 0), 66, italic, ink)
                 if j == end { label(dates, 360, 1103, 16, mono, ink, 1) }
-                label(j == end ? caption : dates, 360, j == end ? 1147 : 1120, 19, j == end ? jp : mono, ink, 1)
+                label(j == end ? caption : dates, 360, j == end ? (dates.isEmpty ? 1122 : 1147) : 1120, 19, j == end ? jp : mono, ink, 1)
             } else {
                 let x: D = count <= 2 ? 360 : 183
-                let y: D = count == 3 ? 957 : 1061
+                let y: D = (count == 3 ? 957 : 1061) - (dates.isEmpty ? 30 : 0)
                 label("W I S H E S", x, y + 98, 13, sans, ink, 2)
                 label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
                 label(j == end ? caption : "gallery", x, y - 38, j == end ? 17 : 68, j == end ? jp : italic, ink, width: 324, lines: 2)
-                label(j == end ? dates : pageRange, x, y - 121, 15, mono, ink, 1, width: 324)
+                label(dates, x, y - 121, 15, mono, ink, 1, width: 324)
             }
             let time = D(j) + t
             func drift(_ k: Int) -> D { 1.03 + 0.025 * sin(time * 2 + D(k)) }
@@ -980,10 +943,10 @@ private struct RecapPages {
                 c.saveGState()
                 c.clip(to: b)
                 c.setAlpha(ease((p - 0.85) / 0.15))
-                shade(CGRect(x: 0, y: 0, width: 720, height: 538))
-                label(Recap.month(date), 360, 286, 20, sans, cream, 4)
+                if !dates.isEmpty || (titles && image(current) != nil) { shade(CGRect(x: 0, y: 0, width: 720, height: 538)) }
+                if !dates.isEmpty { label(Recap.month(date), 360, 286, 20, sans, cream, 4) }
                 if titles && image(current) != nil {
-                    label(items[current].title, 360, 212, 32, jp, cream, 2.1, width: 584, lines: 2)
+                    label(items[current].title, 360, dates.isEmpty ? 253 : 212, 32, jp, cream, 2.1, width: 584, lines: 2)
                 }
                 c.restoreGState()
             }

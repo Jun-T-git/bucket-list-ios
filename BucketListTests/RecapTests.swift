@@ -57,7 +57,7 @@ struct RecapTests {
         let privateFilm = draft.film(from: all)
         #expect(privateFilm.items.map(\.id) == [1, 2, 3, 4, 5])
         #expect(privateFilm.periodTotal == 50)
-        #expect(privateFilm.range == "2026.06.01 – 2026.06.30")
+        #expect(privateFilm.range == "2026.06")
         #expect(privateFilm.caption(included: 5) == "選んだ思い出  5件")
         draft.showsTotal = true
         draft.titles = false
@@ -71,10 +71,10 @@ struct RecapTests {
         }
     }
 
-    @Test func singleDayIncludesEveningAndExcludesNextMidnight() throws {
+    @Test func singleMonthIncludesLastEveningAndExcludesNextMonth() throws {
         let calendar = Clock.calendar
         let day = calendar.startOfDay(for: try #require(wish(1).doneAt))
-        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: day))
+        let tomorrow = try #require(calendar.date(byAdding: .month, value: 1, to: day))
         var late = wish(2), next = wish(3)
         late.doneAt = tomorrow.addingTimeInterval(-1)
         next.doneAt = tomorrow
@@ -82,7 +82,7 @@ struct RecapTests {
         var draft = RecapDraft()
         draft.period = day...day
         #expect(draft.film(from: all).items.map(\.id) == [1, 2])
-        #expect(draft.film(from: all).range == "2026.06.01")
+        #expect(draft.film(from: all).range == "2026.06")
         draft.period = day.addingTimeInterval(-86400)...day.addingTimeInterval(-86400)
         #expect(draft.film(from: all).items.isEmpty)
         draft.period = nil
@@ -105,8 +105,9 @@ struct RecapTests {
         let other = (2...12).map { wish(30+$0, month: $0, media: "month-\($0)") }
         let all = Recap(burst + other)
         let picks = all.picks(.auto)
-        #expect(picks.count == 12)
-        #expect(picks.filter { $0.id <= 30 }.count == 1)
+        #expect(picks.count == 20)
+        #expect(picks.filter { $0.id <= 30 }.count == 9)
+        #expect(Set(picks.compactMap { $0.doneAt.map(Recap.month) }).count == 12)
         #expect(picks.last?.id == 42)
         #expect(picks == Recap(Array(all.items.reversed())).picks(.auto))
         #expect(picks == picks.sorted { $0.id < $1.id })
@@ -157,7 +158,7 @@ struct RecapTests {
         #expect(photo.quality > black.quality)
         #expect(photo.resembles(similar))
         #expect(!photo.resembles(black))
-        let all = Recap((0...14).map { wish($0, media: "m\($0)") })
+        let all = Recap((0...24).map { wish($0, media: "m\($0)") })
         let media: [String: RecapSelection.Media] = [
             "m0": .init(picture: black), "m1": .init(missing: true), "m11": .init(picture: photo),
             "m12": .init(favorite: true, picture: similar), "m13": .init(video: true), "m14": .init(video: true)
@@ -186,7 +187,7 @@ struct RecapTests {
 
     @Test func selection() {
         let all = Recap((0...60).map { wish($0, media: $0 % 2 == 0 ? "photo-\($0)" : nil) })
-        #expect(all.picks(.auto).count == 10)
+        #expect(all.picks(.auto).count == 20)
         let mixed = Recap([wish(1), wish(2, media: "photo"), wish(3)])
         #expect(mixed.picks(.auto).count == 3)
         #expect(mixed.picks(.media).map(\.id) == [2])
@@ -289,14 +290,63 @@ struct RecapTests {
         }
     }
 
-    @Test func balancedSpreads() {
+    @Test func bulkCheckoffDoesNotInventDaysOrDropDistinctWishes() throws {
+        let batch = Recap((1...15).map { wish($0, month: 8, media: "august-\($0)") })
+        var draft = RecapDraft()
+        let middle = try #require(Clock.calendar.date(from: DateComponents(year: 2026, month: 8, day: 15)))
+        draft.period = middle...middle
+        let film = draft.film(from: batch)
+        #expect(film.items.count == 15)
+        #expect(film.periodTotal == 15)
+        #expect(film.dates(for: .scrapbook).isEmpty)
+        #expect(film.dates(for: .album).isEmpty)
+        #expect(film.dates(for: .gallery).isEmpty)
+        #expect(film.dates(for: .calendar) == "2026.08")
+        #expect(film.dates(for: .path) == "2026.08")
+    }
+
+    @Test func scrapbookHasOneContinuousCameraPath() {
         for count in 1...Recap.limit {
-            let pages = (0..<count).map { Recap.spread(for: $0, count: count) }
-            for (index, page) in pages.enumerated() {
-                #expect(page.contains(index))
-                #expect(page.count <= 5 && (count == 1 || page.count >= 2))
-                #expect(page.lowerBound >= 0 && page.upperBound <= count)
-                if page.lowerBound != index { #expect(pages[index - 1] == page) }
+            let sheet = ScrapbookLayout(count: count)
+            #expect(sheet.centers.count == count)
+            for (k, pt) in sheet.centers.enumerated() {
+                #expect((abs(pt.x) + 170) * sheet.overview < 360)
+                #expect((abs(pt.y) + 186) * sheet.overview < 475)
+                if k > 0 {
+                    let last = sheet.centers[k - 1]
+                    #expect(hypot(pt.x - last.x, pt.y - last.y) < 380)
+                }
+                let focus = sheet.camera(scene: k + 1, t: 1)
+                #expect(hypot(pt.x - focus.center.x, pt.y - focus.center.y) < 0.01)
+            }
+            for j in 0...count {
+                let before = sheet.camera(scene: j, t: 1)
+                let after = sheet.camera(scene: j + 1, t: 0)
+                #expect(abs(before.scale - after.scale) < 0.001)
+                #expect(hypot(before.center.x - after.center.x, before.center.y - after.center.y) < 0.01)
+            }
+            #expect(sheet.camera(scene: count + 1, t: 1).center == .zero)
+        }
+    }
+
+    @Test func optionalDatesNeverChangeTheSelectionOrPeriod() {
+        let all = Recap([wish(1), wish(2, month: 8)])
+        var draft = RecapDraft()
+        for style in Recap.Style.allCases {
+            draft.style = style
+            draft.showsDates = true
+            let visible = draft.film(from: all)
+            draft.showsDates = false
+            let hidden = draft.film(from: all)
+            #expect(hidden.items == visible.items)
+            #expect(hidden.range == visible.range)
+            #expect(visible.dates(for: style) == all.range)
+            if style == .calendar || style == .path {
+                #expect(hidden.dates(for: style) == all.range)
+            } else {
+                #expect(hidden.dates(for: style).isEmpty)
+                #expect(hidden.visualTrack != visible.visualTrack)
+                #expect(hidden.posterKey != visible.posterKey)
             }
         }
     }

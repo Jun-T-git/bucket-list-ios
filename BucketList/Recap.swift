@@ -6,6 +6,7 @@ struct Recap: Equatable {
     enum Style: String, CaseIterable {
         case album = "アルバム", scrapbook = "スクラップブック", calendar = "カレンダー"
         case path = "タイムライン", gallery = "ギャラリー"
+        var datesOptional: Bool { self != .calendar && self != .path }
         var icon: String {
             switch self {
             case .album: return "photo.stack"
@@ -33,6 +34,7 @@ struct Recap: Equatable {
     var style: Style = .album
     var song: Song = .stroll
     var titles = true
+    var showsDates = false
     var mediaOnly = false
     var periodLabel: String?
     var periodTotal: Int?
@@ -43,10 +45,8 @@ struct Recap: Equatable {
         return "達成 \(periodTotal)件  /  ピックアップ \(included)件"
     }
 
-    static func day(_ date: Date) -> String {
-        let c = Calendar(identifier: .gregorian)
-        return String(format: "%04d.%02d.%02d", c.component(.year, from: date),
-                      c.component(.month, from: date), c.component(.day, from: date))
+    static func monthStart(_ date: Date) -> Date {
+        Calendar(identifier: .gregorian).dateInterval(of: .month, for: date)?.start ?? date
     }
 
     var durationText: String {
@@ -74,11 +74,8 @@ struct Recap: Equatable {
         }
     }
 
-    // Each spread holds up to five entries. Balance the last two rather than leaving a single tile.
-    static func spread(for index: Int, count: Int) -> Range<Int> {
-        let pages = (count + 4) / 5
-        let page = ((index + 1) * pages - 1) / count
-        return (page * count / pages)..<((page + 1) * count / pages)
+    func dates(for style: Style) -> String {
+        showsDates || !style.datesOptional ? range : ""
     }
 
     static func month(_ date: Date) -> String {
@@ -113,16 +110,17 @@ struct RecapDraft: Equatable {
     var style = Recap.Style.album
     var song = Recap.Song.stroll
     var titles = true
+    var showsDates = false
 
     var period: ClosedRange<Date>?
     var showsTotal = false
 
     func eligible(_ all: Recap) -> Recap {
         guard let period else { return all }
-        let calendar = Clock.calendar
+        let months = Recap.monthStart(period.lowerBound)...Recap.monthStart(period.upperBound)
         return Recap(all.items.filter { item in
             guard let date = item.doneAt else { return false }
-            return period.contains(calendar.startOfDay(for: date))
+            return months.contains(Recap.monthStart(date))
         })
     }
 
@@ -146,7 +144,7 @@ struct RecapDraft: Equatable {
         film.periodTotal = all.items.count
         film.showsTotal = showsTotal
         if let period {
-            let start = Recap.day(period.lowerBound), end = Recap.day(period.upperBound)
+            let start = Recap.month(period.lowerBound), end = Recap.month(period.upperBound)
             film.periodLabel = start == end ? start : "\(start) – \(end)"
         } else {
             film.periodLabel = all.range
@@ -154,6 +152,7 @@ struct RecapDraft: Equatable {
         film.style = style
         film.song = song
         film.titles = titles
+        film.showsDates = showsDates
         film.mediaOnly = mode == .media || !titles
         return film
     }
@@ -433,9 +432,8 @@ private struct RecapStudio: View {
     @State private var choosingWishes = false
 
     private func periodControls(_ all: Recap, film: Recap) -> some View {
-        let calendar = Clock.calendar
-        let first = calendar.startOfDay(for: all.items.first?.doneAt ?? Clock.today)
-        let last = calendar.startOfDay(for: all.items.last?.doneAt ?? Clock.today)
+        let first = Recap.monthStart(all.items.first?.doneAt ?? Clock.today)
+        let last = Recap.monthStart(all.items.last?.doneAt ?? Clock.today)
         return Section {
             Picker("対象期間", selection: Binding(get: { draft.period != nil }, set: { custom in
                 draft.period = custom ? first...last : nil
@@ -444,14 +442,18 @@ private struct RecapStudio: View {
                 Text("期間を指定").tag(true)
             }.pickerStyle(.segmented)
             if let period = draft.period {
-                DatePicker("開始日", selection: Binding(get: { period.lowerBound }, set: { date in
-                    let start = calendar.startOfDay(for: date)
-                    draft.period = start...max(start, draft.period?.upperBound ?? start)
-                }), displayedComponents: .date)
-                DatePicker("終了日", selection: Binding(get: { period.upperBound }, set: { date in
-                    let end = calendar.startOfDay(for: date)
-                    draft.period = min(end, draft.period?.lowerBound ?? end)...end
-                }), in: period.lowerBound..., displayedComponents: .date)
+                LabeledContent("開始月") {
+                    YearMonthPicker(date: Binding(get: { period.lowerBound }, set: { date in
+                        let start = Recap.monthStart(date)
+                        draft.period = start...max(start, draft.period?.upperBound ?? start)
+                    }))
+                }
+                LabeledContent("終了月") {
+                    YearMonthPicker(date: Binding(get: { period.upperBound }, set: { date in
+                        let end = Recap.monthStart(date)
+                        draft.period = min(end, draft.period?.lowerBound ?? end)...end
+                    }))
+                }
             }
             LabeledContent("期間中の達成", value: "\(film.periodTotal ?? 0)件")
             Toggle("達成件数を動画に表示", isOn: $draft.showsTotal)
@@ -459,7 +461,7 @@ private struct RecapStudio: View {
             Text("振り返る期間")
         } footer: {
             if film.periodTotal == 0 {
-                Text("この期間に達成したWishはありません。日付を変更してください。")
+                Text("この期間に達成したWishはありません。期間を変更してください。")
             }
         }
     }
@@ -522,6 +524,9 @@ private struct RecapStudio: View {
                 }
                 Section {
                     soundtrack()
+                    if draft.style.datesOptional {
+                        Toggle(isOn: $draft.showsDates) { Label("年月を表示", systemImage: "calendar") }
+                    }
                     Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
                 }
             }
@@ -578,7 +583,7 @@ private struct RecapStudio: View {
                 HStack {
                     Image(systemName: included ? "checkmark.circle.fill" : "circle").font(.title2)
                     VStack(alignment: .leading) {
-                        if let date = item.doneAt { Text(Recap.day(date)).font(.caption).foregroundStyle(.secondary) }
+                        if let date = item.doneAt { Text(Recap.month(date)).font(.caption).foregroundStyle(.secondary) }
                         Text(item.title).foregroundStyle(Theme.Color.ink0)
                     }
                     Spacer()
