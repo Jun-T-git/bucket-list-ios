@@ -636,4 +636,80 @@ struct RecapTests {
         #expect(Recap.prints([items[0]]).map(\.id) == [1])
         #expect(Recap.prints([]).isEmpty)
     }
+
+    @MainActor @Test func reportAndAnnualResumeIndependentEditsUntilCreationDeadline() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RecapCache(root: root)
+        let library = Recap([wish(1), wish(2), wish(3)])
+        let start = Date()
+        let year = try #require(Recap.yearPeriod(2026))
+        var draft = RecapDraft()
+        draft.mode = .manual
+        draft.manual = [1, 3]
+        draft.hasManual = true
+        draft.style = .scrapbook
+        draft.coverTitle = "あの日の散歩"
+        draft.showsTotal = false
+        draft.period = year
+        let film = draft.film(from: library)
+        let movie = try await RecapMovie.render(film) { _ in }
+        let key = try #require(await cache.key(for: film))
+        await cache.save(movie, key: key, song: film.song)
+        await cache.remember(film, draft: draft, key: key, scope: .report)
+        var other = draft
+        other.song = .together
+        let annual = other.film(from: library)
+        let alternate = try await RecapMovie.rescore(movie, song: other.song)
+        let annualKey = try #require(await cache.key(for: annual, scope: .annual))
+        #expect(key != annualKey)
+        await cache.save(alternate, key: annualKey, song: annual.song)
+        await cache.remember(annual, draft: other, key: annualKey, scope: .annual)
+        let reopened = RecapCache(root: root)
+        let engine = RecapPlayer(cache: reopened)
+        await engine.restore(from: library)
+        #expect(engine.ready && engine.draft == draft)
+        let replay = try #require(await reopened.lookup(key, song: engine.draft.song))
+        #expect(try Data(contentsOf: movie.url) == Data(contentsOf: replay.url))
+        let home = RecapPlayer(cache: reopened, scope: .annual)
+        home.startYear(2026)
+        await home.restore(from: library)
+        #expect(home.draft == other)
+        let missing = Recap([wish(2)])
+        let empty = try #require(await reopened.resume(in: missing, scope: .annual, period: year))
+        #expect(empty.0.mode == .manual && empty.1.items.isEmpty)
+        #expect(!home.pending(empty.0.candidates(in: missing)))
+        home.startYear(2027)
+        await home.restore(from: library)
+        #expect(home.draft.period == Recap.yearPeriod(2027) && home.draft.style == .album)
+        #expect(await reopened.resume(in: library, scope: .report, period: nil, now: start.addingTimeInterval(86399)) != nil)
+        let changed = Recap([wish(1), wish(2), wish(4)])
+        let surviving = try #require(await reopened.resume(in: changed, scope: .report, period: nil))
+        #expect(surviving.0.mode == .manual && surviving.0.manual == [1])
+        #expect(surviving.1.items.map(\.id) == [1])
+        await reopened.prune(now: Date().addingTimeInterval(86401))
+        #expect(await reopened.lookup(key, song: film.song) == nil)
+        #expect(await reopened.resume(in: library, scope: .report, period: nil) == nil)
+    }
+
+    @MainActor @Test func automaticReplayKeepsExactSelectionAndRejectsObsoleteMovie() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RecapCache(root: root)
+        let library = Recap([wish(1), wish(2), wish(3)])
+        var draft = RecapDraft()
+        draft.song = .silent
+        let film = draft.film(from: library, automatic: [wish(2)])
+        let movie = try await RecapMovie.render(film) { _ in }
+        let key = try #require(await cache.key(for: film))
+        await cache.save(movie, key: key, song: .silent)
+        await cache.remember(film, draft: draft, key: key, scope: .report)
+        let player = RecapPlayer(cache: cache)
+        await player.restore(from: library)
+        #expect(!player.pending(library.items))
+        #expect(player.selected(library.items).map(\.id) == [2])
+        let changed = Recap([wish(1), wish(3)])
+        #expect(await cache.resume(in: changed, scope: .report, period: nil) == nil)
+        #expect(await cache.resume(in: library, scope: .report, period: nil) == nil)
+    }
 }

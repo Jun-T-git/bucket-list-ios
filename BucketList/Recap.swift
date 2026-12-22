@@ -3,7 +3,7 @@ import AVKit
 import Photos
 
 struct Recap: Equatable {
-    enum Style: String, CaseIterable {
+    enum Style: String, CaseIterable, Codable {
         case album = "アルバム", scrapbook = "スクラップブック", calendar = "カレンダー"
         case path = "タイムライン", gallery = "ギャラリー"
         var defaultTitle: String {
@@ -26,7 +26,7 @@ struct Recap: Equatable {
             }
         }
     }
-    enum Song: String, CaseIterable {
+    enum Song: String, CaseIterable, Codable {
         case stroll = "Stroll", sunlit = "Sunlit", together = "Together", silent = ""
         var label: String {
             switch self {
@@ -37,7 +37,7 @@ struct Recap: Equatable {
             }
         }
     }
-    enum Mode: String, CaseIterable { case auto = "おまかせ", media = "写真・動画のみ", manual = "自分で選ぶ" }
+    enum Mode: String, CaseIterable, Codable { case auto = "おまかせ", media = "写真・動画のみ", manual = "自分で選ぶ" }
     static let limit = 20
     let items: [BucketItem]
     var style: Style = .album
@@ -146,8 +146,8 @@ struct Recap: Equatable {
     }
 }
 
-// Keep the edit with the report session. No asset copies or new records in persistent storage.
-struct RecapDraft: Equatable {
+// Only a completed movie’s active settings are eligible for short-lived restoration.
+struct RecapDraft: Equatable, Codable {
     static let titleLimit = 20
     private var coverTitles: [Recap.Style: String] = [:]
     var coverTitle: String {
@@ -244,29 +244,59 @@ struct RecapDraft: Equatable {
 
     private let cache: RecapCache
     private var currentKey: String?
+    private var created: Date?
 
-    init(cache: RecapCache = .shared) {
+    private let scope: RecapCache.Scope
+    @Published private(set) var ready = false
+
+    init(cache: RecapCache = .shared, scope: RecapCache.Scope = .report) {
+        self.scope = scope
         self.cache = cache
         Task { await cache.prune() }
     }
 
+    func startYear(_ year: Int) {
+        reset()
+        ready = false
+        selection = nil
+        draft = RecapDraft()
+        draft.period = Recap.yearPeriod(year)
+    }
+
+    func restore(from library: Recap) async {
+        guard !ready else { return }
+        let id = token
+        let last = await cache.resume(in: library, scope: scope, period: draft.period)
+        guard !Task.isCancelled, token == id, !ready else { return }
+        if let (edit, film) = last {
+            draft = edit
+            if edit.mode == .auto {
+                selection = (edit.candidates(in: library), film.items)
+            }
+        }
+        ready = true
+    }
+
     func prepare(_ film: Recap, force: Bool = false) {
-        if !force && current == film {
+        let fresh = created.map { (0..<RecapCache.lifetime).contains(Date().timeIntervalSince($0)) } ?? true
+        if !force && fresh && current == film {
             if job != nil { return }
             if let result, FileManager.default.fileExists(atPath: result.url.path),
                FileManager.default.fileExists(atPath: result.silentURL.path) { return }
         }
-        let previous = !force && current?.visualTrack == film.visualTrack ? result : nil
+        let previous = !force && fresh && current?.visualTrack == film.visualTrack ? result : nil
         let previousKey = currentKey
         reset()
         guard !film.items.isEmpty else { return }
         current = film
         let key = token
         let cache = self.cache
+        let edit = draft
+        let scope = self.scope
         job = Task { [weak self] in
             defer { if self?.token == key { self?.job = nil } }
             do {
-                let stamp = await cache.key(for: film)
+                let stamp = await cache.key(for: film, scope: scope)
                 try Task.checkCancellation()
                 var source: RecapMovie.Result?
                 if let stamp, !force {
@@ -292,11 +322,14 @@ struct RecapDraft: Equatable {
                         }
                     }
                     if let stamp, output.cacheable {
-                        guard await cache.key(for: film) == stamp else { throw RecapMovie.Unavailable() }
+                        guard await cache.key(for: film, scope: scope) == stamp else { throw RecapMovie.Unavailable() }
                         await cache.save(output, key: stamp, song: film.song)
                     }
                 }
+                try Task.checkCancellation()
+                let created = await cache.remember(film, draft: edit, key: output.cacheable ? stamp : nil, scope: scope)
                 guard let self, self.token == key, !Task.isCancelled else { output.remove(); return }
+                self.created = created ?? Date()
                 self.currentKey = output.cacheable ? stamp : nil
                 self.progress = 1
                 self.result = output
@@ -325,6 +358,7 @@ struct RecapDraft: Equatable {
         error = nil
         current = nil
         currentKey = nil
+        created = nil
     }
     deinit { job?.cancel() }
 }
@@ -335,7 +369,7 @@ struct YearRecapBanner: View {
     let year: Int
     let items: [BucketItem]
     @EnvironmentObject private var store: AppStore
-    @StateObject private var engine = RecapPlayer()
+    @StateObject private var engine = RecapPlayer(scope: .annual)
     @State private var play = false
     @State private var edit = false
     @State private var editNext = false
@@ -343,9 +377,7 @@ struct YearRecapBanner: View {
     var body: some View {
         HStack(spacing: 0) {
             Button {
-                var draft = RecapDraft()
-                draft.period = Recap.yearPeriod(year)
-                engine.draft = draft
+                engine.startYear(year)
                 play = true
             } label: {
                 HStack(spacing: 14) {
@@ -385,10 +417,14 @@ struct YearRecapBanner: View {
 
         var body: some View {
             let library = Recap(store.items)
-            let candidates = engine.draft.candidates(in: library)
-            let film = engine.draft.film(from: library, automatic: engine.selected(candidates))
-            MoviePreview(film: film, engine: engine, edit: edit)
-                .task(id: candidates) { await engine.select(candidates) }
+            if engine.ready {
+                let candidates = engine.draft.candidates(in: library)
+                let film = engine.draft.film(from: library, automatic: engine.selected(candidates))
+                MoviePreview(film: film, engine: engine, selecting: engine.pending(candidates), edit: edit)
+                    .task(id: candidates) { await engine.select(candidates) }
+            } else {
+                ProgressView().task(id: library.items) { await engine.restore(from: library) }
+            }
         }
     }
 }
@@ -503,6 +539,21 @@ private struct RecapCover: View {
 
 
 struct RecapCard: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var engine: RecapPlayer
+
+    var body: some View {
+        if engine.ready {
+            ReportMovieCard()
+        } else {
+            let library = Recap(store.items)
+            ProgressView().frame(maxWidth: .infinity, minHeight: 78)
+                .task(id: library.items) { await engine.restore(from: library) }
+        }
+    }
+}
+
+private struct ReportMovieCard: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var engine: RecapPlayer
     @State private var show = false
@@ -932,6 +983,7 @@ private struct RecapStudio: View {
 private struct MoviePreview: View {
     let film: Recap
     @ObservedObject var engine: RecapPlayer
+    var selecting = false
     var edit: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -997,7 +1049,11 @@ private struct MoviePreview: View {
 
     private var preparation: some View {
         VStack(spacing: 18) {
-            if let error = engine.error {
+            if film.items.isEmpty && !selecting {
+                Image(systemName: "photo.on.rectangle").font(.largeTitle)
+                Text("再生できる思い出がありません。").multilineTextAlignment(.center)
+                Button("思い出を選び直す") { dismiss(); edit?() }.buttonStyle(.bordered)
+            } else if let error = engine.error {
                 Image(systemName: "exclamationmark.circle").font(.largeTitle)
                 Text(error).multilineTextAlignment(.center)
                 Button("もう一度試す") { engine.prepare(film, force: true) }.buttonStyle(.bordered)

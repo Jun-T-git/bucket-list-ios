@@ -1102,6 +1102,7 @@ actor RecapCache {
         .appendingPathComponent("WishesRecapCache", isDirectory: true))
     private let root: URL
     private let files = FileManager.default
+    static let lifetime: TimeInterval = 24 * 60 * 60
     private let capacity: Int
     private let byteLimit: Int
     init(root: URL, capacity: Int = 3, byteLimit: Int = 160 * 1024 * 1024) {
@@ -1111,7 +1112,7 @@ actor RecapCache {
     }
 
     // Never use an identifier alone as proof that Photos still allows access.
-    func key(for film: Recap) -> String? {
+    func key(for film: Recap, scope: Scope = .report) -> String? {
         let ids = Set(film.items.compactMap(\.memoryID))
         var revisions = [String: String]()
         if !ids.isEmpty {
@@ -1123,7 +1124,8 @@ actor RecapCache {
                 revisions[asset.localIdentifier] = "\(stamp)/\(asset.pixelWidth)/\(asset.pixelHeight)/\(asset.duration)"
             }
         }
-        return Self.fingerprint(film, revisions: revisions)
+        guard let visual = Self.fingerprint(film, revisions: revisions) else { return nil }
+        return SHA256.hash(data: Data((scope.rawValue + visual).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     static func fingerprint(_ film: Recap, revisions: [String: String]) -> String? {
@@ -1141,12 +1143,93 @@ actor RecapCache {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    enum Scope: String, CaseIterable {
+        case report, annual
+    }
+
+    // Only the active edit belongs to the movie. Do not keep a copy of any
+    // BucketItem, Photos identifier, unused cover title, or unselected Wish.
+    private struct LastMovie: Codable {
+        let key: String
+        let created: Date
+        let draft: RecapDraft
+        let ids: [Int]
+    }
+
+    private func index(_ scope: Scope) -> URL {
+        root.appendingPathComponent("last-" + scope.rawValue)
+    }
+
+    private func read(_ scope: Scope) -> LastMovie? {
+        guard let data = try? Data(contentsOf: index(scope)),
+              let last = try? JSONDecoder().decode(LastMovie.self, from: data),
+              last.key.utf8.count == 64, last.key.allSatisfy({ $0.isHexDigit }),
+              (1...Recap.limit).contains(last.ids.count) else { return nil }
+        return last
+    }
+
+    @discardableResult
+    func remember(_ film: Recap, draft: RecapDraft, key: String?, scope: Scope) -> Date? {
+        guard !Task.isCancelled else { return nil }
+        let url = index(scope)
+        guard let key, let receipt = receipt(root.appendingPathComponent(key)),
+              film.song == .silent || receipt.sizes[film.song.rawValue + ".mp4"] != nil else {
+            try? files.removeItem(at: url)
+            return nil
+        }
+        let ids = film.items.map(\.id)
+        var edit = RecapDraft()
+        edit.period = draft.period
+        edit.style = film.style
+        edit.coverTitle = film.coverTitle
+        edit.song = film.song
+        edit.titles = film.titles
+        edit.showsDates = film.showsDates
+        edit.showsTotal = film.showsTotal
+        edit.mode = draft.mode
+        if edit.mode == .manual {
+            edit.manual = Set(ids)
+            edit.hasManual = true
+        }
+        let last = LastMovie(key: key, created: receipt.created, draft: edit, ids: ids)
+        do {
+            try JSONEncoder().encode(last).write(to: url, options: [.atomic, .completeFileProtection])
+        } catch { try? files.removeItem(at: url) }
+        return receipt.created
+    }
+
+    func resume(in library: Recap, scope: Scope, period: ClosedRange<Date>?,
+                now: Date = Date()) -> (RecapDraft, Recap)? {
+        prune(now: now)
+        guard let last = read(scope),
+              scope != .annual || (period != nil && last.draft.period == period) else { return nil }
+        let ids = Set(last.ids)
+        let picked = library.items.filter { ids.contains($0.id) }
+        let film = last.draft.film(from: library, automatic: picked)
+        guard film.items.map(\.id) == last.ids, key(for: film, scope: scope) == last.key else {
+            // The selection, visible total, source assets or permissions changed.
+            // Do not silently substitute another previously exported movie.
+            try? files.removeItem(at: index(scope))
+            // Rebuild a curated film with the surviving choices, never widen
+            // it to the entire library because a single source disappeared.
+            if last.draft.mode == .manual || last.draft.mode == .media {
+                var edit = last.draft
+                edit.manual.formIntersection(film.items.map(\.id))
+                return (edit, film)
+            }
+            return nil
+        }
+        return (last.draft, film)
+    }
+
     private func entries() -> [URL] {
-        (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        ((try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
+            .filter { !$0.lastPathComponent.hasPrefix("last-") }
     }
 
     // Write the receipt last. A crash midway through linking a pair is a miss.
     private struct Receipt: Codable {
+        let created: Date
         var touched = Date()
         let sizes: [String: Int]
 
@@ -1170,7 +1253,7 @@ actor RecapCache {
 
     func prune(now: Date = Date()) {
         let ordered = entries().compactMap { url -> (URL, Receipt)? in
-            guard let info = receipt(url), (0...86400).contains(now.timeIntervalSince(info.touched)) else {
+            guard let info = receipt(url), (0..<Self.lifetime).contains(now.timeIntervalSince(info.created)) else {
                 try? files.removeItem(at: url)
                 return nil
             }
@@ -1184,6 +1267,14 @@ actor RecapCache {
             } else {
                 used += bytes
                 count += 1
+            }
+        }
+        for scope in Scope.allCases where files.fileExists(atPath: index(scope).path) {
+            guard let last = read(scope),
+                  let info = receipt(root.appendingPathComponent(last.key)),
+                  info.created == last.created else {
+                try? files.removeItem(at: index(scope))
+                continue
             }
         }
     }
@@ -1201,7 +1292,7 @@ actor RecapCache {
                 sizes[song.rawValue + ".mp4"] = size(movie.url)
                 try files.linkItem(at: movie.url, to: folder.appendingPathComponent(song.rawValue + ".mp4"))
             }
-            try Receipt(sizes: sizes).write(to: folder)
+            try Receipt(created: Date(), sizes: sizes).write(to: folder)
         } catch { try? files.removeItem(at: folder) }
         prune()
     }
