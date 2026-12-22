@@ -225,8 +225,10 @@ enum RecapMovie {
                     } else { video = nil } // hold the last frame of a short clip
                 }
                 var signature: CGImage?
-                if pages == nil, index == total - 1, frame >= 20 {
-                    let seconds = Double(frame) / Double(fps) - 0.73
+                // Let the last prints settle or the calendar circle close before signing.
+                let delay: Double = film.style == .scrapbook ? 1.36 : film.style == .calendar ? 1.24 : 0.73
+                let seconds = Double(frame) / Double(fps) - delay
+                if film.style != .gallery, index == total - 1, seconds >= 0.1 {
                     signature = await WishesMark.movieFrame(seconds: seconds)
                     guard signature != nil else { throw Failure.encoding }
                 }
@@ -240,7 +242,7 @@ enum RecapMovie {
                         if pageImage == nil, let still, let cg = context.createCGImage(still, from: still.extent) {
                             pageImage = UIImage(cgImage: cg)
                         }
-                        guard pages.draw(into: pixel, scene: index, t: t, media: pageImage, calendarFrame: &calendarFrame) else { throw Failure.encoding }
+                        guard pages.draw(into: pixel, scene: index, t: t, media: pageImage, signature: signature, calendarFrame: &calendarFrame) else { throw Failure.encoding }
                     } else if let overlay {
                         var scene = background
                         if let still {
@@ -586,7 +588,7 @@ private struct RecapPages {
         return t * t * t * (10 + t * (-15 + t * 6))
     }
     func draw(into pixel: CVPixelBuffer, scene j: Int, t: CGFloat, media: UIImage?,
-              calendarFrame: inout CGImage?) -> Bool {
+              signature: CGImage?, calendarFrame: inout CGImage?) -> Bool {
         guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
         guard
@@ -597,6 +599,12 @@ private struct RecapPages {
         else { return false }
         c.scaleBy(x: 1.5, y: 1.5)
         paint(c, scene: j, t: t, media: media, previous: calendarFrame)
+        if let signature {
+            let rect = style == .scrapbook
+                ? CGRect(x: 455, y: 1114, width: 88, height: 88)
+                : CGRect(x: 312, y: 40, width: 96, height: 96)
+            c.draw(signature, in: rect)
+        }
         if style == .calendar {
             // Preserve the outgoing crop and the actual last video frame across the page turn.
             if t == 1 {
@@ -756,7 +764,7 @@ private struct RecapPages {
             let step = 656 / D(columns)
             let height = min(step * 1.28, 870 / D(rows))
             let side = step - 22
-            label("Wishes", 360, 1156, 78, hand, ink)
+            label("Wishes", 315, 1156, 78, hand, ink)
             for n in items.indices {
                 let row = n / columns
                 let onRow = min(columns, items.count - row * columns)
@@ -928,8 +936,9 @@ private struct RecapPages {
                     label(n == 0 ? year : "Wishes", 360, 385, n == 0 && year.count == 4 ? 156 : 115, italic, ink)
                     if n == 0 && !coverTitle.isEmpty { title(360, 260, 610, 76, 32) }
                     else { label(n == 0 ? style.defaultTitle : caption, 360, 260, 28, jp, ink, 3) }
-                    label(dates, 360, 166, 21, mono, ink, 2)
-                    if n == end { orbit(360, 166, dates.count > 8 ? 190 : 86, 32, orange, ease((t - 0.25) * 3)) }
+                    let dateY: D = n == end ? 184 : 166
+                    label(dates, 360, dateY, 21, mono, ink, 2)
+                    if n == end { orbit(360, dateY, dates.count > 8 ? 190 : 86, 32, orange, ease((t - 0.22) * 3.6)) }
                 } else if let date = items[n - 1].doneAt {
                     let month = calendar.component(.month, from: date)
                     photo(n - 1, CGRect(x: 0, y: 673, width: 720, height: 607), 1.017 + 0.06 * t)
