@@ -71,7 +71,8 @@ enum RecapMovie {
             if !needsImage || thumbnails[item.id] != nil { items.append(item) }
         }
         guard !items.isEmpty else { throw Unavailable() }
-        let dates = Recap(items).range
+        let dates = film.range
+        let caption = film.caption(included: items.count)
         let gallery: [UIImage] = film.style == .album || film.style == .path
             ? highlights(items, thumbnails: thumbnails, limit: 3).map { index in
                 if let image = thumbnails[items[index].id] { return image }
@@ -116,7 +117,7 @@ enum RecapMovie {
         switch film.style {
         case .album, .path: pages = nil
         case .scrapbook, .calendar, .gallery:
-            pages = RecapPages(style: film.style, items: items, thumbnails: thumbnails, titles: film.titles, dates: dates)
+            pages = RecapPages(style: film.style, items: items, thumbnails: thumbnails, titles: film.titles, dates: dates, caption: caption)
         }
         let total = items.count + 2
         var missing = film.items.count - items.count
@@ -154,7 +155,7 @@ enum RecapMovie {
             let motion = video != nil
             let area = viewport(film.style, index: index, image: still)
             var pageImage: UIImage?
-            let overlay = pages == nil ? artwork(style: film.style, dates: dates, item: item, index: index, count: items.count,
+            let overlay = pages == nil ? artwork(style: film.style, dates: dates, caption: caption, item: item, index: index, count: items.count,
                                   hasMedia: still != nil, full: still != nil && area == canvas, titles: film.titles, gallery: gallery) : nil
             let background = backdrop(film.style)
             for frame in 0..<frames {
@@ -257,7 +258,7 @@ enum RecapMovie {
         return CIImage(color: color).cropped(to: canvas)
     }
 
-    private static func artwork(style: Recap.Style, dates: String, item: BucketItem?, index: Int,
+    private static func artwork(style: Recap.Style, dates: String, caption: String = "", item: BucketItem?, index: Int,
                                 count: Int, hasMedia: Bool, full: Bool, titles: Bool, gallery: [UIImage]) -> CIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.5
@@ -325,7 +326,7 @@ enum RecapMovie {
                 let y: CGFloat = !gallery.isEmpty ? 770 : 521
                 text(end ? "Wishes" : (style == .path ? "Along the way" : "Little moments"),
                      y: y, size: 78, face: "Baskerville-Italic", spacing: 0)
-                text(end ? "叶えたこと   /   \(count) 件" : dates, y: y+107, size: 23, spacing: 3)
+                text(end ? caption : dates, y: y+107, size: 23, spacing: 3)
                 if cover { text("W I S H E S", y: 197, size: 18, spacing: 5) }
                 if end { text(dates, y: y+159, size: 18, spacing: 3) }
             } else if let item, let date = item.doneAt {
@@ -481,6 +482,7 @@ private struct RecapPages {
     let thumbnails: [Int: UIImage]
     let titles: Bool
     let dates: String
+    var caption = ""
     let calendar = Calendar(identifier: .gregorian)
     private typealias D = CGFloat
     private let ink = UIColor(red: 0.065, green: 0.13, blue: 0.105, alpha: 1)
@@ -676,7 +678,7 @@ private struct RecapPages {
                 fill(CGRect(x: -24, y: h / 2 - 5, width: 48, height: 15), tape)
                 c.restoreGState()
             }
-            label("叶えたこと   /   \(items.count) 件", 360, 149, 27, jp, ink, 2)
+            label(caption, 360, 149, 27, jp, ink, 2)
             label(dates, 360, 103, 19, mono, ink, 1)
             return
         }
@@ -733,8 +735,8 @@ private struct RecapPages {
             let wide = 1 - ease((zoom - 1.07) / 0.45)
             c.saveGState()
             c.setAlpha(wide)
-            label(pageRange, 358, 1184, 24, hand, orange, 1)
-            label("Dear days", 355, 1119, 84, hand, ink)
+            label(j == end ? caption : pageRange, 358, 1184, 24, j == end ? jp : hand, orange, 1)
+            label(j == end ? dates : "Dear days", 355, 1119, j == end ? 27 : 84, hand, ink)
             star(102, 1147, 20, blue)
             star(601, 1162, 13, orange)
             line(CGPoint(x: 231, y: 1078), CGPoint(x: 498, y: 1086), orange, 3)
@@ -820,10 +822,10 @@ private struct RecapPages {
                                           width: w - 6, height: h - 6)
                         photo(index, rect, 1.02 + 0.04 * (k.isMultiple(of: 2) ? t : 1 - t))
                     }
-                    let years = items.compactMap { $0.doneAt.map { calendar.component(.year, from: $0) } }
-                    let year = years.first == years.last ? String(years.first ?? 0) : "Calendar"
+                    let years = dates.split(separator: "–").map { $0.trimmingCharacters(in: .whitespaces).prefix(4) }
+                    let year = Set(years).count == 1 ? String(years[0]) : "Calendar"
                     label(n == 0 ? year : "Wishes", 360, 385, n == 0 && year.count == 4 ? 156 : 115, italic, ink)
-                    label(n == 0 ? "叶えた日のカレンダー" : "叶えたこと   /   \(items.count) 件", 360, 260, 28, jp, ink, 3)
+                    label(n == 0 ? "叶えた日のカレンダー" : caption, 360, 260, 28, jp, ink, 3)
                     label(dates, 360, 166, 21, mono, ink, 2)
                     if n == end { orbit(360, 166, dates.count > 8 ? 190 : 86, 32, orange, ease((t - 0.25) * 3)) }
                 } else if let date = items[n - 1].doneAt {
@@ -918,15 +920,16 @@ private struct RecapPages {
                 return CGRect(x: 10 + 354 * cells[k].0, y: 13 + 421 * cells[k].1, width: 346, height: 412)
             }
             if count > 5 {
-                label(j == end ? "Wishes" : "A little gallery", 360, 1187, 66, italic, ink)
-                label(j == end ? "\(count) 件   /   " + dates : dates, 360, 1120, 18, mono, ink, 2)
+                label(j == end ? "Wishes" : "A little gallery", 360, j == end ? 1217 : 1187, 66, italic, ink)
+                if j == end { label(dates, 360, 1103, 16, mono, ink, 1) }
+                label(j == end ? caption : dates, 360, j == end ? 1147 : 1120, 19, j == end ? jp : mono, ink, 1)
             } else {
                 let x: D = count <= 2 ? 360 : 183
                 let y: D = count == 3 ? 957 : 1061
                 label("W I S H E S", x, y + 98, 13, sans, ink, 2)
                 label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
-                label(j == end ? "\(items.count) 件" : "gallery", x, y - 32, j == end ? 36 : 68, j == end ? jp : italic, ink)
-                label(j == end ? dates : pageRange, x, y - 121, 15, mono, ink, 1)
+                label(j == end ? caption : "gallery", x, y - 38, j == end ? 17 : 68, j == end ? jp : italic, ink, width: 324, lines: 2)
+                label(j == end ? dates : pageRange, x, y - 121, 15, mono, ink, 1, width: 324)
             }
             let time = D(j) + t
             func drift(_ k: Int) -> D { 1.03 + 0.025 * sin(time * 2 + D(k)) }

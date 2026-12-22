@@ -44,6 +44,50 @@ struct RecapTests {
         }
     }
 
+    @Test func periodIsIndependentOfPickedDetails() throws {
+        let all = Recap((1...50).map { wish($0, media: $0 <= 5 ? "photo" : nil) } + [
+            wish(51, month: 5, media: "outside"), wish(52, done: false), wish(53, month: 7)])
+        var draft = RecapDraft()
+        let day = Clock.calendar.startOfDay(for: try #require(wish(1).doneAt))
+        let last = try #require(Clock.calendar.date(byAdding: .day, value: 29, to: day))
+        draft.period = day...last
+        draft.mode = .manual
+        draft.manual = [1, 2, 3, 4, 5, 51, 52, 53]
+        let privateFilm = draft.film(from: all)
+        #expect(privateFilm.items.map(\.id) == [1, 2, 3, 4, 5])
+        #expect(privateFilm.periodTotal == 50)
+        #expect(privateFilm.range == "2026.06.01 – 2026.06.30")
+        #expect(privateFilm.caption(included: 5) == "選んだ思い出  5件")
+        draft.showsTotal = true
+        draft.titles = false
+        for mode in Recap.Mode.allCases {
+            draft.mode = mode
+            let film = draft.film(from: all)
+            #expect(film.items == privateFilm.items)
+            #expect(film.periodTotal == 50)
+            #expect(film.visualTrack != privateFilm.visualTrack)
+            #expect(film.caption(included: 4) == "達成 50件  /  ピックアップ 4件")
+        }
+    }
+
+    @Test func singleDayIncludesEveningAndExcludesNextMidnight() throws {
+        let calendar = Clock.calendar
+        let day = calendar.startOfDay(for: try #require(wish(1).doneAt))
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: day))
+        var late = wish(2), next = wish(3)
+        late.doneAt = tomorrow.addingTimeInterval(-1)
+        next.doneAt = tomorrow
+        let all = Recap([wish(1), late, next])
+        var draft = RecapDraft()
+        draft.period = day...day
+        #expect(draft.film(from: all).items.map(\.id) == [1, 2])
+        #expect(draft.film(from: all).range == "2026.06.01")
+        draft.period = day.addingTimeInterval(-86400)...day.addingTimeInterval(-86400)
+        #expect(draft.film(from: all).items.isEmpty)
+        draft.period = nil
+        #expect(draft.film(from: all).periodTotal == 3)
+    }
+
     @Test func orderRangeAndManual() {
         let all = Recap([wish(2, month: 7), wish(1), wish(4, year: 2025), wish(5, done: false), wish(0)])
         #expect(all.items.map(\.id) == [4, 0, 1, 2])

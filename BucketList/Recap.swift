@@ -34,6 +34,21 @@ struct Recap: Equatable {
     var song: Song = .stroll
     var titles = true
     var mediaOnly = false
+    var periodLabel: String?
+    var periodTotal: Int?
+    var showsTotal = false
+
+    func caption(included: Int) -> String {
+        guard showsTotal, let periodTotal else { return "選んだ思い出  \(included)件" }
+        return "達成 \(periodTotal)件  /  ピックアップ \(included)件"
+    }
+
+    static func day(_ date: Date) -> String {
+        let c = Calendar(identifier: .gregorian)
+        return String(format: "%04d.%02d.%02d", c.component(.year, from: date),
+                      c.component(.month, from: date), c.component(.day, from: date))
+    }
+
     var durationText: String {
         let tenths = (items.count + 2) * 25
         return "\(tenths / 10)" + (tenths % 10 == 0 ? "秒" : ".5秒")
@@ -67,11 +82,12 @@ struct Recap: Equatable {
     }
 
     static func month(_ date: Date) -> String {
-        let c = Clock.calendar
+        let c = Calendar(identifier: .gregorian)
         return String(format: "%04d.%02d", c.component(.year, from: date), c.component(.month, from: date))
     }
 
     var range: String {
+        if let periodLabel { return periodLabel }
         guard let start = items.first?.doneAt, let end = items.last?.doneAt else { return "" }
         let a = Self.month(start), b = Self.month(end)
         return a == b ? a : "\(a)  –  \(b)"
@@ -103,9 +119,30 @@ struct RecapDraft: Equatable {
     var song = Recap.Song.stroll
     var titles = true
 
-    func film(from all: Recap) -> Recap {
+    var period: ClosedRange<Date>?
+    var showsTotal = false
+
+    func eligible(_ all: Recap) -> Recap {
+        guard let period else { return all }
+        let calendar = Clock.calendar
+        return Recap(all.items.filter { item in
+            guard let date = item.doneAt else { return false }
+            return period.contains(calendar.startOfDay(for: date))
+        })
+    }
+
+    func film(from library: Recap) -> Recap {
+        let all = eligible(library)
         let source = titles ? all : Recap(all.items.filter { $0.memoryID != nil })
         var film = Recap(source.picks(mode, manual: manual))
+        film.periodTotal = all.items.count
+        film.showsTotal = showsTotal
+        if let period {
+            let start = Recap.day(period.lowerBound), end = Recap.day(period.upperBound)
+            film.periodLabel = start == end ? start : "\(start) – \(end)"
+        } else {
+            film.periodLabel = all.range
+        }
         film.style = style
         film.song = song
         film.titles = titles
@@ -211,7 +248,9 @@ struct RecapCard: View {
                         if film.items.isEmpty {
                             Text(all.items.isEmpty ? "最初の達成から、ここに思い出が残ります。" : "編集から思い出を選んでください。").font(.subheadline)
                         } else {
-                            Text("\(film.range)  ·  \(film.items.count)件").font(.subheadline.monospacedDigit())
+                            Text(film.range).font(.subheadline.monospacedDigit())
+                            Text("達成 \(film.periodTotal ?? 0)件  ·  動画に選択 \(film.items.count)件")
+                                .font(.caption.monospacedDigit())
                             if engine.error != nil { Text("もう一度準備する").font(.caption) }
                             else if engine.result == nil {
                                 ProgressView(value: engine.progress).tint(.white).frame(maxWidth: 156)
@@ -358,35 +397,57 @@ private struct RecapStudio: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in stopMusic() }
     }
 
+    @State private var choosingWishes = false
+
+    private func periodControls(_ all: Recap, film: Recap) -> some View {
+        let calendar = Clock.calendar
+        let first = calendar.startOfDay(for: all.items.first?.doneAt ?? Clock.today)
+        let last = calendar.startOfDay(for: all.items.last?.doneAt ?? Clock.today)
+        return Section {
+            Picker("対象期間", selection: Binding(get: { draft.period != nil }, set: { custom in
+                draft.period = custom ? first...last : nil
+            })) {
+                Text("全期間").tag(false)
+                Text("期間を指定").tag(true)
+            }.pickerStyle(.segmented)
+            if let period = draft.period {
+                DatePicker("開始日", selection: Binding(get: { period.lowerBound }, set: { date in
+                    let start = calendar.startOfDay(for: date)
+                    draft.period = start...max(start, draft.period?.upperBound ?? start)
+                }), displayedComponents: .date)
+                DatePicker("終了日", selection: Binding(get: { period.upperBound }, set: { date in
+                    let end = calendar.startOfDay(for: date)
+                    draft.period = min(end, draft.period?.lowerBound ?? end)...end
+                }), in: period.lowerBound..., displayedComponents: .date)
+            }
+            LabeledContent("期間中の達成", value: "\(film.periodTotal ?? 0)件")
+            Toggle("達成件数を動画に表示", isOn: $draft.showsTotal)
+        } header: {
+            Text("振り返る期間")
+        } footer: {
+            if film.periodTotal == 0 {
+                Text("この期間に達成したWishはありません。日付を変更してください。")
+            } else {
+                Text(draft.showsTotal ? "期間中の達成件数と、動画に入った件数を分けて表示します。" :
+                     "動画にはピックアップした件数だけを表示します。")
+            }
+        }
+    }
+
     var body: some View {
         let all = Recap(store.items)
+        let eligible = draft.eligible(all)
         let film = draft.film(from: all)
         let selected = Set(film.items.map(\.id))
         NavigationStack {
             List {
-                Section {
-                    stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                } header: {
-                    HStack {
-                        Text("スタイル")
-                        Spacer()
-                        Text("\(Recap.Style.allCases.firstIndex(of: draft.style).map { $0 + 1 } ?? 1) / \(Recap.Style.allCases.count)")
-                            .monospacedDigit()
-                        Image(systemName: "arrow.left.and.right").accessibilityHidden(true)
-                    }.textCase(nil)
-                }
-                Section {
-                    soundtrack()
-                    Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
-                } footer: {
-                    Text(draft.titles ? "写真のない思い出はWish名で表示します。動画の元の音声は入りません。" :
-                        "名前が映らないよう、写真・動画のある思い出だけを使います。動画の元の音声は入りません。")
-                }
+                periodControls(all, film: film)
                 Section {
                     Picker("入れる思い出", selection: $draft.mode) {
                         ForEach(Recap.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
                     .onChange(of: draft.mode) { old, new in
+                        if new == .manual { choosingWishes = true }
                         if new == .manual && old != .manual && !draft.hasManual {
                             var prior = draft
                             prior.mode = old
@@ -404,13 +465,33 @@ private struct RecapStudio: View {
                     if selected.count == Recap.limit {
                         Text("入れ替えるには、先にチェックを外してください。").font(.caption)
                     }
-                    ForEach(all.items) { item in
-                        row(item, selected: selected)
+                    DisclosureGroup("Wishを選ぶ", isExpanded: $choosingWishes) {
+                        ForEach(eligible.items) { item in
+                            row(item, selected: selected)
+                        }
                     }
                 } header: {
-                    Text(film.items.isEmpty ? "思い出を選択" : film.range).textCase(nil)
+                    Text("動画にピックアップ  ·  \(selected.count)件").textCase(nil)
                 } footer: {
                     Text("おすすめは最大10件、手動と写真・動画のみは最大20件です。チェックを変えると手動に切り替わります。")
+                }
+                Section {
+                    stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                } header: {
+                    HStack {
+                        Text("スタイル")
+                        Spacer()
+                        Text("\(Recap.Style.allCases.firstIndex(of: draft.style).map { $0 + 1 } ?? 1) / \(Recap.Style.allCases.count)")
+                            .monospacedDigit()
+                        Image(systemName: "arrow.left.and.right").accessibilityHidden(true)
+                    }.textCase(nil)
+                }
+                Section {
+                    soundtrack()
+                    Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
+                } footer: {
+                    Text(draft.titles ? "写真のない思い出はWish名で表示します。動画の元の音声は入りません。" :
+                        "名前が映らないよう、写真・動画のある思い出だけを使います。動画の元の音声は入りません。")
                 }
             }
             .listSectionSpacing(16)
@@ -431,7 +512,7 @@ private struct RecapStudio: View {
                     stopMusic()
                     playing = true
                 } label: {
-                    Label(film.items.isEmpty ? (draft.mode == .media || !draft.titles ? "写真・動画を追加してください" : "思い出を選んでください") :
+                    Label(eligible.items.isEmpty ? "期間を変更してください" : film.items.isEmpty ? (draft.mode == .media || !draft.titles ? "写真・動画を追加してください" : "思い出を選んでください") :
                             "\(film.items.count)件を再生  ·  \(film.durationText)", systemImage: "play.fill")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(film.items.isEmpty)
@@ -465,7 +546,7 @@ private struct RecapStudio: View {
                 HStack {
                     Image(systemName: included ? "checkmark.circle.fill" : "circle").font(.title2)
                     VStack(alignment: .leading) {
-                        if let date = item.doneAt { Text(Recap.month(date)).font(.caption).foregroundStyle(.secondary) }
+                        if let date = item.doneAt { Text(Recap.day(date)).font(.caption).foregroundStyle(.secondary) }
                         Text(item.title).foregroundStyle(Theme.Color.ink0)
                     }
                     Spacer()
@@ -554,7 +635,7 @@ private struct MoviePreview: View {
                 Button("もう一度試す") { engine.prepare(film, force: true) }.buttonStyle(.bordered)
             } else {
                 Image(systemName: film.style.icon).font(.largeTitle)
-                Text(film.range).font(.headline)
+                Text(film.range).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
                 ProgressView(value: engine.progress).tint(.white)
                 Text(engine.progress < 0.1 ? "思い出を読み込んでいます…" :
                         engine.progress >= 0.95 ? "仕上げています…" : "思い出をつないでいます…")
