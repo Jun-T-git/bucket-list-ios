@@ -14,6 +14,7 @@ struct DetailSheet: View {
     // Year-month chosen for an as-yet-unachieved item. Once the item is done the
     // picker edits the stored `doneAt` directly instead of this draft.
     @State private var pendingDate = Clock.today
+    @State private var pendingDay: Int?
     @State private var measuredView = false
 
     var body: some View {
@@ -24,16 +25,7 @@ struct DetailSheet: View {
                     titleBlock
                     if live.done { MemoryEditor(item: live) }
                     SectionLabel(text: "達成日")
-                    YearMonthPicker(
-                        date: Binding(
-                            get: { live.done ? (live.doneAt ?? Clock.today) : pendingDate },
-                            set: { newDate in
-                                if live.done { store.setDoneAt(id: item.id, date: newDate) }
-                                else { pendingDate = newDate }
-                            }
-                        ),
-                        latest: Clock.today
-                    )
+                    achievementDate
                     SectionLabel(text: "優先度")
                     PriorityPill(priority: item.priority, size: .md)
                     SectionLabel(text: "シーズン")
@@ -54,10 +46,54 @@ struct DetailSheet: View {
         .background(Theme.Color.pageBackground)
         .onAppear {
             pendingDate = live.doneAt ?? Clock.today
+            pendingDay = live.calendarDay
             if !measuredView && store.items.contains(where: { $0.id == item.id }) {
                 measuredView = true
                 Analytics.itemViewed()
             }
+        }
+    }
+
+    private func updateAchievement(_ date: Date, day: Int?) {
+        if live.done { store.setDoneAt(id: item.id, date: date, day: day) }
+        else { pendingDate = date; pendingDay = day }
+    }
+
+    private var achievementDate: some View {
+        let date = live.done ? (live.doneAt ?? Clock.today) : pendingDate
+        let day = live.done ? live.calendarDay : pendingDay
+        let calendar = Calendar(identifier: .gregorian)
+        let last = calendar.isDate(date, equalTo: Clock.today, toGranularity: .month)
+            ? calendar.component(.day, from: Clock.today)
+            : (calendar.range(of: .day, in: .month, for: date)?.count ?? 28)
+        return HStack(alignment: .top, spacing: 8) {
+            YearMonthPicker(date: Binding(get: { date }, set: { updateAchievement($0, day: nil) }))
+            Menu {
+                if day != nil {
+                    Button("年月だけにする") { updateAchievement(date, day: nil) }
+                }
+                ForEach(1...last, id: \.self) { number in
+                    Button {
+                        var parts = calendar.dateComponents([.year, .month], from: date)
+                        parts.day = number
+                        parts.hour = 12
+                        if let chosen = calendar.date(from: parts) { updateAchievement(chosen, day: number) }
+                    } label: {
+                        if day == number { Label("\(number)日", systemImage: "checkmark") }
+                        else { Text("\(number)日") }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    if day == nil { Image(systemName: "plus").font(.caption) }
+                    Text(day.map { "\($0)日" } ?? "日を指定")
+                }
+                .font(Theme.Font.sans(14, weight: .semibold))
+                .foregroundColor(Theme.Color.green700)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(Theme.Color.paper2, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .fixedSize()
         }
     }
 
@@ -154,7 +190,7 @@ struct DetailSheet: View {
                 // Achieve with the year-month the user picked above, then close so
                 // the celebration toast and the list's check-off animation aren't
                 // hidden behind the sheet.
-                store.markDone(id: item.id, date: pendingDate)
+                store.markDone(id: item.id, date: pendingDate, day: pendingDay)
                 onClose()
             }
         } label: {

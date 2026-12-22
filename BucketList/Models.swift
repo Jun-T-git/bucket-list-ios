@@ -197,6 +197,17 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
     var done: Bool
     var memoryID: String? // PHAsset.localIdentifier only
     var doneAt: Date?       // when it was checked off — drives the report
+    // Only an explicit day selection is a calendar annotation. A check-off timestamp
+    // or the first of a month from the legacy picker does not establish the day.
+    private var confirmedDay: DateComponents?
+    var calendarDay: Int? { confirmedDay?.day }
+
+    mutating func recordAchievement(_ date: Date, day: Int?) {
+        doneAt = date
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        confirmedDay = day != nil && day == parts.day ? parts : nil
+    }
+
     var via: String?
     var url: String?
     var savedAt: String
@@ -210,7 +221,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
 
     // Decode tolerantly — older payloads may lack `tags` / `doneAt`.
     enum CodingKeys: String, CodingKey {
-        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt, pendingCapture, memoryID
+        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt, pendingCapture, memoryID, confirmedDay
     }
     init(id: Int, title: String, priority: Priority, seasons: [SeasonTag],
          tags: [String], meta: String, done: Bool, doneAt: Date? = nil,
@@ -235,6 +246,18 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         done = (try? c.decode(Bool.self, forKey: .done)) ?? false
         memoryID = try? c.decode(String.self, forKey: .memoryID)
         doneAt = try? c.decode(Date.self, forKey: .doneAt)
+        // An explicitly picked civil day stays the same when a backup is opened abroad.
+        if let stamp = doneAt, let parts = try? c.decode(DateComponents.self, forKey: .confirmedDay),
+           let y = parts.year, let m = parts.month, let d = parts.day,
+           (1...9999).contains(y), (1...12).contains(m), (1...31).contains(d) {
+            let cal = Calendar(identifier: .gregorian)
+            let local = DateComponents(year: y, month: m, day: d, hour: 12)
+            if local.isValidDate(in: cal), let noon = cal.date(from: local),
+               abs(noon.timeIntervalSince(stamp)) < 48 * 3600 {
+                confirmedDay = DateComponents(year: y, month: m, day: d)
+                doneAt = noon
+            }
+        }
         via  = try? c.decode(String.self, forKey: .via)
         url  = try? c.decode(String.self, forKey: .url)
         pendingCapture = try? c.decode(UUID.self, forKey: .pendingCapture)
@@ -256,6 +279,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         try c.encode(done, forKey: .done)
         try c.encodeIfPresent(memoryID, forKey: .memoryID)
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
+        try c.encodeIfPresent(confirmedDay, forKey: .confirmedDay)
         try c.encodeIfPresent(via, forKey: .via)
         try c.encodeIfPresent(url, forKey: .url)
         try c.encode(savedAt, forKey: .savedAt)
@@ -914,7 +938,12 @@ final class AppStore: ObservableObject {
             let wasDone = next[i].done
             if done {
                 next[i].done = true
-                if let date { next[i].doneAt = date }
+                if let date {
+                    let preserveDay = next[i].calendarDay != nil && next[i].doneAt.map {
+                        Clock.calendar.isDate($0, equalTo: date, toGranularity: .month)
+                    } == true
+                    if !preserveDay { next[i].recordAchievement(date, day: nil) }
+                }
                 else if next[i].doneAt == nil { next[i].doneAt = Clock.today }
             } else {
                 next[i].done = false   // keep doneAt
@@ -960,22 +989,22 @@ final class AppStore: ObservableObject {
     }
 
     // Single-item achievement-date edit (used by the detail sheet).
-    func setDoneAt(id: Int, date: Date) {
+    func setDoneAt(id: Int, date: Date, day: Int? = nil) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         var next = items
-        next[idx].doneAt = date
+        next[idx].recordAchievement(date, day: day)
         storeItemChanges(next)
     }
 
     // Mark a single item done with an explicit achievement date — used by the
     // detail sheet where the user picks the 年月 before tapping 達成. Shares the
     // celebration copy/haptics with `toggle`.
-    func markDone(id: Int, date: Date) {
+    func markDone(id: Int, date: Date, day: Int? = nil) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         var next = items
         next[idx].pendingCapture = nil
         next[idx].done = true
-        next[idx].doneAt = date
+        next[idx].recordAchievement(date, day: day)
         let operation = items[idx].done ? nil : Analytics.Operation(.completeItem)
         let saved = storeItemChanges(next)
         operation?.finish(saved ? .success : .error, error: .storage)

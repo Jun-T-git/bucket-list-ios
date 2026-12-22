@@ -54,11 +54,16 @@ struct RecapTests {
         draft.period = day...last
         draft.mode = .manual
         draft.manual = [1, 2, 3, 4, 5, 51, 52, 53]
+        for style in Recap.Style.allCases {
+            draft.style = style
+            #expect(draft.film(from: all).caption == "叶えたWish  50件")
+        }
+        draft.showsTotal = false
         let privateFilm = draft.film(from: all)
         #expect(privateFilm.items.map(\.id) == [1, 2, 3, 4, 5])
         #expect(privateFilm.periodTotal == 50)
         #expect(privateFilm.range == "2026.06")
-        #expect(privateFilm.caption(included: 5) == "選んだ思い出  5件")
+        #expect(privateFilm.caption.isEmpty)
         draft.showsTotal = true
         draft.titles = false
         for mode in Recap.Mode.allCases {
@@ -67,7 +72,7 @@ struct RecapTests {
             #expect(film.items == privateFilm.items)
             #expect(film.periodTotal == 50)
             #expect(film.visualTrack != privateFilm.visualTrack)
-            #expect(film.caption(included: 4) == "達成 50件  /  ピックアップ 4件")
+            #expect(film.caption == "叶えたWish  50件")
         }
     }
 
@@ -305,27 +310,43 @@ struct RecapTests {
         #expect(film.dates(for: .path) == "2026.08")
     }
 
-    @Test func scrapbookHasOneContinuousCameraPath() {
+    @Test func calendarOnlyMarksDaysChosenByTheUser() throws {
+        let cal = Calendar(identifier: .gregorian)
+        let leap = try #require(cal.date(from: DateComponents(year: 2024, month: 2, day: 29, hour: 12)))
+        var item = wish(44)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let old = try encoder.encode(item)
+        #expect(!String(decoding: old, as: UTF8.self).contains("confirmedDay"))
+        #expect(try decoder.decode(BucketItem.self, from: old).calendarDay == nil)
+        item.recordAchievement(leap, day: 29)
+        let chosen = try decoder.decode(BucketItem.self, from: encoder.encode(item))
+        #expect(chosen.calendarDay == 29)
+        #expect(chosen.doneAt == leap)
+        var json = try #require(JSONSerialization.jsonObject(with: encoder.encode(item)) as? [String: Any])
+        json["doneAt"] = leap.addingTimeInterval(-16 * 3600).timeIntervalSinceReferenceDate
+        let abroad = try decoder.decode(BucketItem.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(abroad.calendarDay == 29)
+        #expect(abroad.doneAt == leap)
+        json["confirmedDay"] = ["year": 2024, "month": 2, "day": 31]
+        let invalid = try decoder.decode(BucketItem.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(invalid.calendarDay == nil)
+        item.recordAchievement(leap, day: nil)
+        #expect(item.calendarDay == nil)
+        let first = try #require(cal.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 12)))
+        item.recordAchievement(first, day: 1)
+        #expect(try decoder.decode(BucketItem.self, from: encoder.encode(item)).calendarDay == 1)
+    }
+
+    @Test func balancedSpreads() {
         for count in 1...Recap.limit {
-            let sheet = ScrapbookLayout(count: count)
-            #expect(sheet.centers.count == count)
-            for (k, pt) in sheet.centers.enumerated() {
-                #expect((abs(pt.x) + 170) * sheet.overview < 360)
-                #expect((abs(pt.y) + 186) * sheet.overview < 475)
-                if k > 0 {
-                    let last = sheet.centers[k - 1]
-                    #expect(hypot(pt.x - last.x, pt.y - last.y) < 380)
-                }
-                let focus = sheet.camera(scene: k + 1, t: 1)
-                #expect(hypot(pt.x - focus.center.x, pt.y - focus.center.y) < 0.01)
+            let pages = (0..<count).map { Recap.spread(for: $0, count: count) }
+            for (index, page) in pages.enumerated() {
+                #expect(page.contains(index))
+                #expect(page.count <= 5 && (count == 1 || page.count >= 2))
+                #expect(page.lowerBound >= 0 && page.upperBound <= count)
+                if page.lowerBound != index { #expect(pages[index - 1] == page) }
             }
-            for j in 0...count {
-                let before = sheet.camera(scene: j, t: 1)
-                let after = sheet.camera(scene: j + 1, t: 0)
-                #expect(abs(before.scale - after.scale) < 0.001)
-                #expect(hypot(before.center.x - after.center.x, before.center.y - after.center.y) < 0.01)
-            }
-            #expect(sheet.camera(scene: count + 1, t: 1).center == .zero)
         }
     }
 

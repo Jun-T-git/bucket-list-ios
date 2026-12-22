@@ -38,11 +38,11 @@ struct Recap: Equatable {
     var mediaOnly = false
     var periodLabel: String?
     var periodTotal: Int?
-    var showsTotal = false
+    var showsTotal = true
 
-    func caption(included: Int) -> String {
-        guard showsTotal, let periodTotal else { return "選んだ思い出  \(included)件" }
-        return "達成 \(periodTotal)件  /  ピックアップ \(included)件"
+    var caption: String {
+        guard showsTotal, let periodTotal else { return "" }
+        return "叶えたWish  \(periodTotal)件"
     }
 
     static func monthStart(_ date: Date) -> Date {
@@ -76,6 +76,13 @@ struct Recap: Equatable {
 
     func dates(for style: Style) -> String {
         showsDates || !style.datesOptional ? range : ""
+    }
+
+    // Each spread holds up to five entries. Balance the last two rather than leaving a single tile.
+    static func spread(for index: Int, count: Int) -> Range<Int> {
+        let pages = (count + 4) / 5
+        let page = ((index + 1) * pages - 1) / count
+        return (page * count / pages)..<((page + 1) * count / pages)
     }
 
     static func month(_ date: Date) -> String {
@@ -113,7 +120,7 @@ struct RecapDraft: Equatable {
     var showsDates = false
 
     var period: ClosedRange<Date>?
-    var showsTotal = false
+    var showsTotal = true
 
     func eligible(_ all: Recap) -> Recap {
         guard let period else { return all }
@@ -456,7 +463,7 @@ private struct RecapStudio: View {
                 }
             }
             LabeledContent("期間中の達成", value: "\(film.periodTotal ?? 0)件")
-            Toggle("達成件数を動画に表示", isOn: $draft.showsTotal)
+            Toggle("叶えたWishの総数を動画に表示", isOn: $draft.showsTotal)
         } header: {
             Text("振り返る期間")
         } footer: {
