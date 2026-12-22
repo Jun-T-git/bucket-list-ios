@@ -254,6 +254,17 @@ struct AddEditSheet: View {
     }
 
     private func handleUrlChanged(_ v: String) {
+        // Invalidate before debounce, even when the next edit restores the same URL.
+        autoTask?.cancel()
+        if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL {
+            genTask?.cancel()
+            cancelImport()
+            lastQueriedURL = ""
+            isGenerating = false
+            urlState = .idle
+            pendingCandidate = nil
+            captureApplied = false
+        }
         // TikTok and X can copy a caption and link as one string.
         if v != pastedLink {
             pastedCaption = ""
@@ -269,11 +280,6 @@ struct AddEditSheet: View {
                 }
             }
         }
-        if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL {
-            cancelImport()
-            pendingCandidate = nil
-            captureApplied = false
-        }
         // 自動分類オフ時は URL の自動読み取り（AI補完）自体を行わないので、
         // モデルのウォームアップも走らせない。URL は手入力のリンクとして保存できる。
         if store.tweaks.autoClassify, !prewarmed, !v.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -281,7 +287,6 @@ struct AddEditSheet: View {
             OnDeviceModel.prewarm()
         }
         // Debounce: only act once the URL settles.
-        autoTask?.cancel()
         autoTask = Task {
             try? await Task.sleep(nanoseconds: 600_000_000)
             if Task.isCancelled { return }

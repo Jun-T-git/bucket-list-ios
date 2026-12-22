@@ -272,7 +272,9 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         // Items checked off before doneAt existed: approximate with savedAt
         // so the report doesn't silently drop them.
         if done && doneAt == nil {
-            doneAt = BucketItem.parseSavedAt(savedAt) ?? Clock.today
+            // A coordinated write re-decodes the file and compares values.
+            // Missing legacy dates must not change by milliseconds on every read.
+            doneAt = BucketItem.parseSavedAt(savedAt) ?? Clock.calendar.startOfDay(for: Clock.today)
         }
     }
     func encode(to encoder: Encoder) throws {

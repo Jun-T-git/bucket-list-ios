@@ -240,7 +240,19 @@ struct ShareComposeView: View {
         }
         imageNotice = nil
         imageChoices = []
-        if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL { cancelImport() }
+        if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL {
+            genTask?.cancel()
+            cancelImport()
+            // A provisional title belongs to its link. Keep manual edits.
+            if !lastQueriedURL.isEmpty, !touched.contains(.title) {
+                applying = true
+                title = ""
+                applying = false
+            }
+            lastQueriedURL = ""
+            isGenerating = false
+            urlState = .idle
+        }
         if useAuto, !prewarmed, !v.trimmingCharacters(in: .whitespaces).isEmpty {
             prewarmed = true
             OnDeviceModel.prewarm()
@@ -321,7 +333,8 @@ struct ShareComposeView: View {
                     } else if c.isSocialSuggestion {
                         applyAI(c)
                         urlState = .suggested
-                        operation.finish(.success)
+                        importAdopted = true
+                        Analytics.captureResult("low_confidence", source: "share")
                     } else if c.readable {
                         // Read the link but couldn't confidently name it. Don't drop
                         // a placeholder ("この商品" 等) into the title — clear the
@@ -453,7 +466,7 @@ struct ShareComposeView: View {
             // Queued in the App Group; the host app sends it on next foreground.
             Analytics.itemAdded(priority: priority, seasons: seasons, tagCount: tagCount,
                                 hasURL: savedURL != nil, source: "share",
-                                fromCapture: urlState == .ok)
+                                fromCapture: urlState == .ok || urlState == .suggested)
             onSave()
         } else {
             saveError = true

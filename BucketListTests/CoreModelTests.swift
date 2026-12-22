@@ -504,3 +504,16 @@ struct SharedDocumentConcurrencyTests {
         }
     }
 }
+
+struct LegacyDateReloadTests {
+    @Test func missingCompletionAndSaveDatesSurviveCoordinatedReread() throws {
+        for time in ["", ",\"savedAt\":\"invalid\""] {
+            let json = #"{"id":8,"title":"旧記録","priority":"maybe","seasons":[],"done":true\#(time)}"#
+            let data = Data(json.utf8)
+            let item = try JSONDecoder().decode(BucketItem.self, from: data)
+            let reread = try JSONDecoder().decode(BucketItem.self, from: data)
+            #expect(item.doneAt != nil)
+            #expect(item == reread)
+        }
+    }
+}
