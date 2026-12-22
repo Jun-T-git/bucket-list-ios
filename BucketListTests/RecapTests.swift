@@ -1,0 +1,215 @@
+import Testing
+import AVFoundation
+@testable import Wishes
+
+struct RecapTests {
+    private func wish(_ id: Int, month: Int = 6, year: Int = 2026, done: Bool = true, media: String? = nil) -> BucketItem {
+        var item = BucketItem(id: id, title: "海辺で朝ごはん", priority: .top, seasons: [], tags: [], meta: "",
+            done: done, doneAt: Clock.calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+            via: nil, url: nil, savedAt: "")
+        item.memoryID = media
+        return item
+    }
+
+    @Test func orderRangeAndManual() {
+        let all = Recap([wish(2, month: 7), wish(1), wish(4, year: 2025), wish(5, done: false), wish(0)])
+        #expect(all.items.map(\.id) == [4, 0, 1, 2])
+        #expect(all.picks(.manual).isEmpty)
+        #expect(all.picks(.manual, manual: [2, 5, 4]).map(\.id) == [4, 2])
+        #expect(all.range == "2025.06  –  2026.07")
+        #expect(all.picks(.media).isEmpty)
+        #expect(all.picks(.auto).count == 4)
+        #expect(Recap([wish(0)]).range == "2026.06")
+    }
+
+    @Test func selection() {
+        let all = Recap((0...60).map { wish($0, media: $0 % 2 == 0 ? "photo" : nil) })
+        #expect(all.picks(.auto).count == 10)
+        let mixed = Recap([wish(1), wish(2, media: "photo"), wish(3)])
+        #expect(mixed.picks(.auto).count == 3)
+        #expect(mixed.picks(.media).map(\.id) == [2])
+        #expect(all.picks(.media).count == 20)
+        #expect(all.picks(.media).allSatisfy { $0.memoryID != nil })
+        #expect(all.picks(.media).first?.id == 0)
+        #expect(all.picks(.media).last?.id == 60)
+        #expect(all.picks(.manual, manual: [1, 31]).map(\.id) == [1, 31])
+    }
+
+    @Test func missingMediaIsNeverATitleCardInMediaMode() async throws {
+        var film = Recap([wish(1, media: "unavailable")])
+        film.mediaOnly = true
+        do {
+            _ = try await RecapMovie.render(film) { _ in }
+            Issue.record("Missing media must not produce an empty film")
+        } catch is RecapMovie.Unavailable {}
+    }
+
+    @Test func optionalReference() throws {
+        for media in [nil, "asset"] {
+            let item = wish(1, media: media)
+            let data = try JSONEncoder().encode(item)
+            #expect(try JSONDecoder().decode(BucketItem.self, from: data).memoryID == media)
+            var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            object["memoryID"] = 42
+            let damaged = try JSONSerialization.data(withJSONObject: object)
+            #expect(try JSONDecoder().decode(BucketItem.self, from: damaged).memoryID == nil)
+        }
+    }
+
+    @Test func originalScoresCoverLongestFilm() async throws {
+        let songs = Recap.Song.allCases.filter { $0 != .silent }
+        #expect(songs == [.stroll, .sunlit, .together])
+        #expect(songs.map(\.label) == ["アコースティック", "ミドルバラード", "ギターバンド"])
+        #expect(Recap([wish(1)]).song == .stroll)
+        for song in songs {
+            let url = try #require(Bundle.main.url(forResource: song.rawValue, withExtension: "m4a"))
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration)
+            #expect(abs(duration.seconds - Double(Recap.limit + 2) * 2.5) < 0.05)
+        }
+    }
+
+    @Test func exportsPlayableMovieWithMissingMedia() async throws {
+        let movie = try await RecapMovie.render(Recap([wish(1, media: "unavailable")])) { _ in }
+        defer { movie.remove() }
+        #expect(movie.missing == 1)
+        let asset = AVURLAsset(url: movie.url)
+        let duration = try await asset.load(.duration)
+        #expect(abs(duration.seconds - 7.5) < 0.1)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try #require(tracks.first)
+        let size = try await track.load(.naturalSize)
+        #expect(size == CGSize(width: 1080, height: 1920))
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        #expect(audio.count == 1)
+        let instagram = AVURLAsset(url: movie.instagramURL)
+        let silentAudio = try await instagram.loadTracks(withMediaType: .audio)
+        let silentVideo = try await instagram.loadTracks(withMediaType: .video)
+        let silentDuration = try await instagram.load(.duration)
+        #expect(silentAudio.isEmpty)
+        #expect(silentVideo.count == 1)
+        #expect(abs(silentDuration.seconds - duration.seconds) < 0.05)
+        movie.remove()
+        #expect(!FileManager.default.fileExists(atPath: movie.url.path))
+        #expect(!FileManager.default.fileExists(atPath: movie.instagramURL.path))
+    }
+
+    @Test func silentExportReusesInstagramMovie() async throws {
+        var film = Recap([wish(1)])
+        film.song = .silent
+        let movie = try await RecapMovie.render(film) { _ in }
+        defer { movie.remove() }
+        #expect(movie.url == movie.instagramURL)
+        let tracks = try await AVURLAsset(url: movie.url).loadTracks(withMediaType: .audio)
+        #expect(tracks.isEmpty)
+    }
+
+    @Test func recapStyleOrder() {
+        #expect(Recap.Style.allCases.map(\.rawValue) == ["アルバム", "スクラップブック", "カレンダー", "タイムライン", "ギャラリー"])
+        #expect(Recap([wish(1)]).style == .album)
+    }
+
+    @Test func pageStylesSupportTitleOnlyMovies() async throws {
+        for style in [Recap.Style.scrapbook, .calendar, .gallery] {
+            var film = Recap([wish(1)])
+            film.style = style
+            film.song = .silent
+            film.titles = true
+            let movie = try await RecapMovie.render(film) { _ in }
+            defer { movie.remove() }
+            let asset = AVURLAsset(url: movie.instagramURL)
+            let duration = try await asset.load(.duration)
+            #expect(abs(duration.seconds - 7.5) < 0.05)
+            let shot = try await AVAssetImageGenerator(asset: asset).image(at: CMTime(seconds: 4, preferredTimescale: 24))
+            #expect(shot.image.width == 1080 && shot.image.height == 1920)
+        }
+    }
+
+    @Test func balancedSpreads() {
+        for count in 1...Recap.limit {
+            let pages = (0..<count).map { Recap.spread(for: $0, count: count) }
+            for (index, page) in pages.enumerated() {
+                #expect(page.contains(index))
+                #expect(page.count <= 5 && (count == 1 || page.count >= 2))
+                #expect(page.lowerBound >= 0 && page.upperBound <= count)
+                if page.lowerBound != index { #expect(pages[index - 1] == page) }
+            }
+        }
+    }
+
+    @Test func hidingTitlesRemovesTextOnlyEntriesBeforeSampling() {
+        let all = Recap([wish(1), wish(2, media: "a"), wish(3, media: "b")])
+        var draft = RecapDraft()
+        draft.mode = .manual
+        draft.manual = [1, 3]
+        draft.titles = false
+        let hidden = draft.film(from: all)
+        #expect(hidden.items.map(\.id) == [3])
+        #expect(hidden.mediaOnly)
+        #expect(hidden.durationText == "7.5秒")
+        draft.titles = true
+        #expect(draft.film(from: all).items.map(\.id) == [1, 3])
+        #expect(draft.film(from: all).durationText == "10秒")
+        draft.mode = .media
+        #expect(draft.film(from: all).items.map(\.id) == [2, 3])
+    }
+
+    @Test func hiddenNamesNeverFallBackToText() async throws {
+        var film = Recap([wish(0), wish(1, media: "unavailable")])
+        film.titles = false
+        do {
+            _ = try await RecapMovie.render(film) { _ in }
+            Issue.record("No title-only movie should be generated when names are hidden")
+        } catch is RecapMovie.Unavailable {}
+    }
+
+    @Test func limitBeforeRendering() async throws {
+        let film = Recap((0...Recap.limit).map { wish($0) })
+        do {
+            _ = try await RecapMovie.render(film) { _ in }
+            Issue.record("An oversized request must not reach the encoder")
+        } catch RecapMovie.Failure.tooMany {}
+        #expect(Recap(film.picks(.manual, manual: Set(0...Recap.limit))).durationText == "55秒")
+    }
+
+    @Test func stylePostersIncludeEveryDesign() async {
+        let images = await RecapMovie.posters(Recap([wish(1), wish(2)]))
+        #expect(Set(images.keys) == Set(Recap.Style.allCases))
+        for image in images.values {
+            #expect(image.size.width == 252 && image.size.height == 448)
+        }
+        let empty = await RecapMovie.posters(Recap([]))
+        #expect(empty.isEmpty)
+    }
+
+    @Test func cancelledRenderStops() async {
+        let film = Recap([wish(1)])
+        let task = Task { try await RecapMovie.render(film) { _ in } }
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("Cancelled render completed")
+        } catch {
+            #expect(error is CancellationError)
+        }
+    }
+
+    @Test func soundtrackChangeOwnsItsSilentSource() async throws {
+        var film = Recap([wish(1)])
+        film.song = .silent
+        let original = try await RecapMovie.render(film) { _ in }
+        let changed = try await RecapMovie.rescore(original, song: .together)
+        original.remove()
+        defer { changed.remove() }
+        let shared = AVURLAsset(url: changed.instagramURL)
+        let regular = AVURLAsset(url: changed.url)
+        let video = try await shared.loadTracks(withMediaType: .video)
+        let silent = try await shared.loadTracks(withMediaType: .audio)
+        let audio = try await regular.loadTracks(withMediaType: .audio)
+        #expect(video.count == 1 && silent.isEmpty && audio.count == 1)
+        let muted = try await RecapMovie.rescore(changed, song: .silent)
+        defer { muted.remove() }
+        #expect(muted.url == muted.instagramURL)
+        #expect(try Data(contentsOf: muted.url) == Data(contentsOf: changed.instagramURL))
+    }
+}

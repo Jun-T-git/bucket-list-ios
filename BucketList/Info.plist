@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>選んだ写真や動画を達成の記録に表示し、振り返り動画を作ります。選択した項目だけの許可でも使えます。</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>完成した振り返り動画を写真に保存します。</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+    <true/>
 	<key>UIBackgroundModes</key>
 	<array><string>fetch</string></array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>

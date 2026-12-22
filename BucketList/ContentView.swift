@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var store: AppStore
 
+    @StateObject private var recap = RecapPlayer()
     @State private var addOpen = false
     @State private var historyOpen = false
     @State private var editingItem: BucketItem? = nil
@@ -57,7 +58,7 @@ struct ContentView: View {
                                 openItem = item
                             }
                         }
-                    )
+                    ).environmentObject(recap)
                 case .settings:
                     SettingsView()
                 }
@@ -163,6 +164,7 @@ struct ContentView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
         }
+        .sheet(item: $store.memoryDetail) { item in MemorySheet(item: item) }
         .sheet(item: $openItem) { item in
             DetailSheet(item: item,
                         onClose: { openItem = nil },

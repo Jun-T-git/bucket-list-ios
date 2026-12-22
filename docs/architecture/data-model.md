@@ -18,6 +18,7 @@
 | `tags` | `[String]` | 軸③。タグ**キー**の配列（複数選択可） |
 | `meta` | `String?` | 補足メモ |
 | `done` / `doneAt` | `Bool` / `Date?` | 消化フラグと達成日時。`doneAt` がレポート集計を駆動 |
+| `memoryID` | `String?` | 選んだ写真・動画1件の `PHAsset.localIdentifier`。未達成に戻しても保持し、再達成までは動画の対象外。欠損・型不正は nil。 |
 | `via` | `String?` | 由来（"共有" / "URL" / "X" 等）。プロベナンス |
 | `url` | `String?` | 元リンク |
 | `pendingCapture` | `UUID?` | [先に保存](capture-pipeline.md)した項目の照合用。旧データ・完了後はなし。 |

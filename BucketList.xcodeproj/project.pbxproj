@@ -17,6 +17,9 @@
 		B0010008000000000000A001 /* DetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0020008000000000000A001 /* DetailSheet.swift */; };
 		B0010009000000000000A001 /* FilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0020009000000000000A001 /* FilterSheet.swift */; };
 		B001000A000000000000A001 /* ReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B002000A000000000000A001 /* ReportView.swift */; };
+		AF1000000000000000000002 /* RecapMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000002 /* RecapMovie.swift */; };
+		AF1000000000000000000001 /* Recap.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000001 /* Recap.swift */; };
+		AF1000000000000000000000 /* Memory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000000 /* Memory.swift */; };
 		B001000B000000000000A001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B002000B000000000000A001 /* SettingsView.swift */; };
 		B001000C000000000000A001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B002000C000000000000A001 /* Assets.xcassets */; };
 		B001000D000000000000A001 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B002000D000000000000A001 /* Preview Assets.xcassets */; };
@@ -54,6 +57,7 @@
 		B0F40011000000000000A004 /* ItemForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F40010000000000000A004 /* ItemForm.swift */; };
 		B0F40012000000000000A004 /* ItemForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F40010000000000000A004 /* ItemForm.swift */; };
 		B0F6000E000000000000A005 /* CoreModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F6000C000000000000A005 /* CoreModelTests.swift */; };
+		AF1000000000000000000003 /* RecapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000003 /* RecapTests.swift */; };
 		B0F6000F000000000000A005 /* CaptureLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F6000D000000000000A005 /* CaptureLogicTests.swift */; };
 		B0F60011000000000000A005 /* NudgeAndSeasonPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F60010000000000000A005 /* NudgeAndSeasonPlanTests.swift */; };
 		B0D10001000000000000A006 /* WishesWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D20001000000000000A006 /* WishesWidget.swift */; };
@@ -66,6 +70,9 @@
 		B0AB0002000000000000A007 /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AB0011000000000000A007 /* Analytics.swift */; };
 		B0AB0003000000000000A007 /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AB0011000000000000A007 /* Analytics.swift */; };
 		B0AB0004000000000000A007 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = B0AB0012000000000000A007 /* GoogleService-Info.plist */; };
+		AF100000000000000000000A /* Stroll.m4a in Resources */ = {isa = PBXBuildFile; fileRef = AF200000000000000000000A /* Stroll.m4a */; };
+		AF100000000000000000000B /* Sunlit.m4a in Resources */ = {isa = PBXBuildFile; fileRef = AF200000000000000000000B /* Sunlit.m4a */; };
+		AF100000000000000000000C /* Together.m4a in Resources */ = {isa = PBXBuildFile; fileRef = AF200000000000000000000C /* Together.m4a */; };
 		B0AB0005000000000000A007 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = B0AB0021000000000000A007 /* FirebaseAnalytics */; };
 		B0AB0006000000000000A007 /* AnalyticsLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AB0013000000000000A007 /* AnalyticsLogicTests.swift */; };
 /* End PBXBuildFile section */
@@ -120,6 +127,9 @@
 		B0020008000000000000A001 /* DetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailSheet.swift; sourceTree = "<group>"; };
 		B0020009000000000000A001 /* FilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSheet.swift; sourceTree = "<group>"; };
 		B002000A000000000000A001 /* ReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportView.swift; sourceTree = "<group>"; };
+		AF2000000000000000000002 /* RecapMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapMovie.swift; sourceTree = "<group>"; };
+		AF2000000000000000000001 /* Recap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recap.swift; sourceTree = "<group>"; };
+		AF2000000000000000000000 /* Memory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Memory.swift; sourceTree = "<group>"; };
 		B002000B000000000000A001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B002000C000000000000A001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B002000D000000000000A001 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
@@ -149,6 +159,7 @@
 		B0F40010000000000000A004 /* ItemForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemForm.swift; sourceTree = "<group>"; };
 		B0F6000A000000000000A005 /* BucketListTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BucketListTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0F6000C000000000000A005 /* CoreModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreModelTests.swift; sourceTree = "<group>"; };
+		AF2000000000000000000003 /* RecapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapTests.swift; sourceTree = "<group>"; };
 		B0F6000D000000000000A005 /* CaptureLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureLogicTests.swift; sourceTree = "<group>"; };
 		B0F60010000000000000A005 /* NudgeAndSeasonPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeAndSeasonPlanTests.swift; sourceTree = "<group>"; };
 		B0D20001000000000000A006 /* WishesWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishesWidget.swift; sourceTree = "<group>"; };
@@ -159,6 +170,9 @@
 		B0D20007000000000000A006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B0AB0011000000000000A007 /* Analytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analytics.swift; sourceTree = "<group>"; };
 		B0AB0012000000000000A007 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
+		AF200000000000000000000A /* Stroll.m4a */ = {isa = PBXFileReference; lastKnownFileType = audio.m4a; path = "Stroll.m4a"; sourceTree = "<group>"; };
+		AF200000000000000000000B /* Sunlit.m4a */ = {isa = PBXFileReference; lastKnownFileType = audio.m4a; path = "Sunlit.m4a"; sourceTree = "<group>"; };
+		AF200000000000000000000C /* Together.m4a */ = {isa = PBXFileReference; lastKnownFileType = audio.m4a; path = "Together.m4a"; sourceTree = "<group>"; };
 		B0AB0013000000000000A007 /* AnalyticsLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsLogicTests.swift; sourceTree = "<group>"; };
 		B0AB0014000000000000A007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -220,6 +234,9 @@
 				B0020008000000000000A001 /* DetailSheet.swift */,
 				B0020009000000000000A001 /* FilterSheet.swift */,
 				B002000A000000000000A001 /* ReportView.swift */,
+				AF2000000000000000000002 /* RecapMovie.swift */,
+				AF2000000000000000000001 /* Recap.swift */,
+				AF2000000000000000000000 /* Memory.swift */,
 				B002000B000000000000A001 /* SettingsView.swift */,
 				B002000E000000000000A001 /* OnboardingView.swift */,
 				B002000F000000000000A001 /* SplashView.swift */,
@@ -232,6 +249,9 @@
 				B0020010000000000000A001 /* PrivacyInfo.xcprivacy */,
 				B0AB0014000000000000A007 /* Info.plist */,
 				B0AB0012000000000000A007 /* GoogleService-Info.plist */,
+				AF200000000000000000000A /* Stroll.m4a */,
+				AF200000000000000000000B /* Sunlit.m4a */,
+				AF200000000000000000000C /* Together.m4a */,
 				B0F50001000000000000A003 /* Capture */,
 				B0050004000000000000A001 /* Resources */,
 			);
@@ -310,6 +330,7 @@
 			isa = PBXGroup;
 			children = (
 				B0F6000C000000000000A005 /* CoreModelTests.swift */,
+				AF2000000000000000000003 /* RecapTests.swift */,
 				B0F6000D000000000000A005 /* CaptureLogicTests.swift */,
 				B0F60010000000000000A005 /* NudgeAndSeasonPlanTests.swift */,
 				B0AB0013000000000000A007 /* AnalyticsLogicTests.swift */,
@@ -454,6 +475,9 @@
 				B001000C000000000000A001 /* Assets.xcassets in Resources */,
 				B0010010000000000000A001 /* PrivacyInfo.xcprivacy in Resources */,
 				B0AB0004000000000000A007 /* GoogleService-Info.plist in Resources */,
+				AF100000000000000000000A /* Stroll.m4a in Resources */,
+				AF100000000000000000000B /* Sunlit.m4a in Resources */,
+				AF100000000000000000000C /* Together.m4a in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -497,6 +521,9 @@
 				B0010008000000000000A001 /* DetailSheet.swift in Sources */,
 				B0010009000000000000A001 /* FilterSheet.swift in Sources */,
 				B001000A000000000000A001 /* ReportView.swift in Sources */,
+				AF1000000000000000000002 /* RecapMovie.swift in Sources */,
+				AF1000000000000000000001 /* Recap.swift in Sources */,
+				AF1000000000000000000000 /* Memory.swift in Sources */,
 				B001000B000000000000A001 /* SettingsView.swift in Sources */,
 				B001000E000000000000A001 /* OnboardingView.swift in Sources */,
 				B001000F000000000000A001 /* SplashView.swift in Sources */,
@@ -545,6 +572,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B0F6000E000000000000A005 /* CoreModelTests.swift in Sources */,
+				AF1000000000000000000003 /* RecapTests.swift in Sources */,
 				B0F6000F000000000000A005 /* CaptureLogicTests.swift in Sources */,
 				B0F60011000000000000A005 /* NudgeAndSeasonPlanTests.swift in Sources */,
 				B0AB0006000000000000A007 /* AnalyticsLogicTests.swift in Sources */,
@@ -710,7 +738,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -751,7 +779,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -790,7 +818,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -819,7 +847,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -848,7 +876,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -873,7 +901,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -898,7 +926,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -917,7 +945,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

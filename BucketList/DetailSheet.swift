@@ -22,6 +22,7 @@ struct DetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     titleBlock
+                    if live.done { MemoryEditor(item: live) }
                     SectionLabel(text: "達成日")
                     YearMonthPicker(
                         date: Binding(
@@ -75,7 +76,7 @@ struct DetailSheet: View {
             Spacer()
             Button("編集") {
                 Haptics.tap()
-                onEdit(item)
+                onEdit(live)
             }
                 .font(Theme.Font.sans(15, weight: .semibold))
                 .foregroundColor(Theme.Color.green700)
@@ -87,8 +88,7 @@ struct DetailSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(item.title)
                 .font(Theme.Font.display(24, weight: .bold))
-                .foregroundColor(item.done ? Theme.Color.ink3 : Theme.Color.ink0)
-                .strikethrough(item.done, color: Theme.Color.ink3)
+                .foregroundColor(Theme.Color.ink0)
                 .accessibilityAddTraits(.isHeader)
             Rectangle().fill(Theme.Color.hairline)
                 .frame(height: 1.5)

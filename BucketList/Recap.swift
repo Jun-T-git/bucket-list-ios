@@ -1,0 +1,647 @@
+import SwiftUI
+import AVKit
+import Photos
+
+struct Recap: Equatable {
+    enum Style: String, CaseIterable {
+        case album = "アルバム", scrapbook = "スクラップブック", calendar = "カレンダー"
+        case path = "タイムライン", gallery = "ギャラリー"
+        var icon: String {
+            switch self {
+            case .album: return "photo.stack"
+            case .path: return "point.topleft.down.to.point.bottomright.curvepath"
+            case .scrapbook: return "book.closed"
+            case .calendar: return "calendar"
+            case .gallery: return "square.grid.2x2"
+            }
+        }
+    }
+    enum Song: String, CaseIterable {
+        case stroll = "Stroll", sunlit = "Sunlit", together = "Together", silent = ""
+        var label: String {
+            switch self {
+            case .stroll: return "アコースティック"
+            case .sunlit: return "ミドルバラード"
+            case .together: return "ギターバンド"
+            case .silent: return "音楽なし"
+            }
+        }
+    }
+    enum Mode: String, CaseIterable { case auto = "おすすめ", media = "写真・動画のみ", manual = "手動" }
+    static let limit = 20
+    let items: [BucketItem]
+    var style: Style = .album
+    var song: Song = .stroll
+    var titles = true
+    var mediaOnly = false
+    var durationText: String {
+        let tenths = (items.count + 2) * 25
+        return "\(tenths / 10)" + (tenths % 10 == 0 ? "秒" : ".5秒")
+    }
+
+    var visualTrack: Recap {
+        var key = self
+        key.song = .silent
+        return key
+    }
+
+    var posterKey: Recap {
+        var key = self
+        key.song = .silent
+        key.style = .album
+        return key
+    }
+
+    init(_ source: [BucketItem]) {
+        items = source.filter { $0.done && $0.doneAt != nil }.sorted {
+            let a = $0.doneAt ?? .distantPast, b = $1.doneAt ?? .distantPast
+            return a == b ? $0.id < $1.id : a < b
+        }
+    }
+
+    // Each spread holds up to five entries. Balance the last two rather than leaving a single tile.
+    static func spread(for index: Int, count: Int) -> Range<Int> {
+        let pages = (count + 4) / 5
+        let page = ((index + 1) * pages - 1) / count
+        return (page * count / pages)..<((page + 1) * count / pages)
+    }
+
+    static func month(_ date: Date) -> String {
+        let c = Clock.calendar
+        return String(format: "%04d.%02d", c.component(.year, from: date), c.component(.month, from: date))
+    }
+
+    var range: String {
+        guard let start = items.first?.doneAt, let end = items.last?.doneAt else { return "" }
+        let a = Self.month(start), b = Self.month(end)
+        return a == b ? a : "\(a)  –  \(b)"
+    }
+
+    func picks(_ mode: Mode, manual: Set<Int> = []) -> [BucketItem] {
+        if mode == .manual { return Array(items.filter { manual.contains($0.id) }.prefix(Self.limit)) }
+        let withMedia = items.filter { $0.memoryID != nil }
+        func sample(_ pool: [BucketItem], upTo limit: Int) -> [BucketItem] {
+            let count = min(pool.count, limit)
+            return (0..<count).map { pool[$0 * (pool.count - 1) / max(1, count - 1)] }
+        }
+        if mode == .media { return sample(withMedia, upTo: Self.limit) }
+        if withMedia.isEmpty { return sample(items, upTo: 10) }
+        // Give sparse albums some context without burying the photographs.
+        let shots = sample(withMedia, upTo: 10)
+        let words = sample(items.filter { $0.memoryID == nil }, upTo: min(2, 10 - shots.count))
+        let ids = Set((shots + words).map(\.id))
+        return items.filter { ids.contains($0.id) }
+    }
+}
+
+// Keep the edit with the report session. No asset copies or new records in persistent storage.
+struct RecapDraft: Equatable {
+    var mode = Recap.Mode.auto
+    var manual = Set<Int>()
+    var hasManual = false
+    var style = Recap.Style.album
+    var song = Recap.Song.stroll
+    var titles = true
+
+    func film(from all: Recap) -> Recap {
+        let source = titles ? all : Recap(all.items.filter { $0.memoryID != nil })
+        var film = Recap(source.picks(mode, manual: manual))
+        film.style = style
+        film.song = song
+        film.titles = titles
+        film.mediaOnly = mode == .media || !titles
+        return film
+    }
+}
+
+@MainActor final class RecapPlayer: ObservableObject {
+    @Published var draft = RecapDraft()
+    @Published private(set) var result: RecapMovie.Result?
+    @Published private(set) var progress = 0.0
+    @Published private(set) var error: String?
+    private var current: Recap?
+    private var job: Task<Void, Never>?
+    private var token = UUID()
+
+    func prepare(_ film: Recap, force: Bool = false) {
+        if !force && current == film {
+            if job != nil { return }
+            if let result, FileManager.default.fileExists(atPath: result.url.path),
+               FileManager.default.fileExists(atPath: result.instagramURL.path) { return }
+        }
+        let reusable = result.flatMap { previous in
+            !force && current?.visualTrack == film.visualTrack && previous.missing == 0
+                && FileManager.default.fileExists(atPath: previous.instagramURL.path) ? previous : nil
+        }
+        reset()
+        guard !film.items.isEmpty else { return }
+        current = film
+        let key = token
+        job = Task { [weak self] in
+            defer { if self?.token == key { self?.job = nil } }
+            do {
+                try await Task.sleep(nanoseconds: 240_000_000)
+                let output: RecapMovie.Result
+                if let reusable {
+                    if self?.token == key { self?.progress = 0.95 }
+                    output = try await RecapMovie.rescore(reusable, song: film.song)
+                } else {
+                    output = try await RecapMovie.render(film) { [weak self] value in
+                        if self?.token == key { self?.progress = value }
+                    }
+                }
+                guard let self, self.token == key, !Task.isCancelled else { output.remove(); return }
+                self.progress = 1
+                self.result = output
+            } catch {
+                guard self?.token == key, !Task.isCancelled else { return }
+                switch error {
+                case is RecapMovie.Unavailable:
+                    self?.error = "写真・動画を読み込めません。写真へのアクセス権と通信を確認するか、別の記録を選んでください。"
+                case RecapMovie.Failure.soundtrack:
+                    self?.error = "音楽を追加できませんでした。音楽なしでも再生できます。"
+                case RecapMovie.Failure.tooMany:
+                    self?.error = "思い出を20件以内に絞ってください。"
+                default:
+                    self?.error = "動画を準備できませんでした。空き容量を確認して再度お試しください。"
+                }
+            }
+        }
+    }
+
+    func reset() {
+        token = UUID()
+        job?.cancel()
+        job = nil
+        result = nil
+        progress = 0
+        error = nil
+        current = nil
+    }
+    deinit { job?.cancel() }
+}
+
+struct RecapCard: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var engine: RecapPlayer
+    @State private var show = false
+    @State private var edit = false
+    @State private var editAfterPlayback = false
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        let all = Recap(store.items)
+        let film = engine.draft.film(from: all)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("振り返りムービー", systemImage: "film").font(.subheadline.bold())
+                Spacer()
+                if !all.items.isEmpty {
+                    Button { edit = true } label: {
+                        Label("編集", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 9).background(.black.opacity(0.24), in: Capsule())
+                    }
+                }
+            }
+            Spacer(minLength: 42)
+            Button { show = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("叶えたこと").font(.system(.title, design: .serif, weight: .bold))
+                        if film.items.isEmpty {
+                            Text(all.items.isEmpty ? "最初の達成から、ここに思い出が残ります。" : "編集から思い出を選んでください。").font(.subheadline)
+                        } else {
+                            Text("\(film.range)  ·  \(film.items.count)件").font(.subheadline.monospacedDigit())
+                            if engine.error != nil { Text("もう一度準備する").font(.caption) }
+                            else if engine.result == nil {
+                                ProgressView(value: engine.progress).tint(.white).frame(maxWidth: 156)
+                            }
+                        }
+                    }
+                    Spacer()
+                    if !film.items.isEmpty {
+                        VStack(spacing: 6) {
+                            Image(systemName: "play.fill").foregroundStyle(.black).frame(width: 50, height: 50)
+                                .background(.white, in: Circle())
+                            Text(film.durationText).font(.caption.bold().monospacedDigit())
+                        }
+                    }
+                }.contentShape(Rectangle())
+            }.disabled(film.items.isEmpty)
+        }
+        .buttonStyle(.plain).foregroundStyle(.white).padding(20)
+        .background {
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.05, green: 0.2, blue: 0.16), .green], startPoint: .bottomLeading, endPoint: .topTrailing)
+                if let id = film.items.last(where: { $0.memoryID != nil })?.memoryID { MemoryThumbnail(id: id, showStatus: false) }
+                else { RadialGradient(colors: [.yellow.opacity(0.5), .mint.opacity(0.3), .clear], center: .topTrailing, startRadius: 10, endRadius: 250) }
+                LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.74)], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .onChange(of: film) { _, new in if !edit { engine.prepare(new) } }
+        .onDisappear { if !show && !edit { engine.reset() } }
+        .onAppear { if !show && !edit { engine.prepare(film) } }
+        .onChange(of: phase) { _, p in
+            if p == .background && !show && !edit { engine.reset() }
+            if p == .active && !edit && !show { engine.prepare(film) }
+        }
+        .fullScreenCover(isPresented: $show, onDismiss: {
+            if editAfterPlayback { editAfterPlayback = false; edit = true }
+        }) {
+            MoviePreview(film: film, engine: engine) { editAfterPlayback = true }
+        }
+        .sheet(isPresented: $edit, onDismiss: { engine.prepare(engine.draft.film(from: Recap(store.items))) }) {
+            RecapStudio(engine: engine, draft: $engine.draft)
+        }
+    }
+}
+
+private struct RecapStudio: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var engine: RecapPlayer
+    @Binding var draft: RecapDraft
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var posters = [Recap.Style: UIImage]()
+    @State private var confirmReset = false
+    @State private var playing = false
+    @State private var editing: BucketItem?
+    @State private var audition: AVAudioPlayer?
+
+    private func stopMusic() {
+        audition?.stop()
+        audition = nil
+    }
+
+    private func listen(_ choice: Recap.Song) {
+        stopMusic()
+        guard choice != .silent,
+              let url = Bundle.main.url(forResource: choice.rawValue, withExtension: "m4a") else { return }
+        audition = try? AVAudioPlayer(contentsOf: url)
+        guard let player = audition, player.play() else { stopMusic(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + player.duration) { [weak player] in
+            if let player, player === audition { stopMusic() }
+        }
+    }
+
+    private var stylePicker: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Recap.Style.allCases, id: \.self) { type in
+                        let active = draft.style == type
+                        Button {
+                            draft.style = type
+                        } label: {
+                            VStack(spacing: 9) {
+                                ZStack {
+                                    Theme.Color.paper2
+                                    if let poster = posters[type] {
+                                        Image(uiImage: poster).resizable().scaledToFill()
+                                    } else {
+                                        Image(systemName: type.icon).font(.largeTitle)
+                                    }
+                                }
+                                .frame(width: 111, height: 197)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .padding(3)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 15)
+                                        .strokeBorder(active ? Theme.Color.green700 : Theme.Color.paper3, lineWidth: active ? 2.5 : 1)
+                                }
+                                .overlay(alignment: .topTrailing) {
+                                    if active {
+                                        Image(systemName: "checkmark.circle.fill").font(.title3)
+                                            .symbolRenderingMode(.palette).foregroundStyle(.white, Color(red: 0.09, green: 0.35, blue: 0.21))
+                                            .padding(9)
+                                    }
+                                }
+                                Text(type.rawValue).font(.caption.bold()).foregroundStyle(active ? Theme.Color.green700 : Theme.Color.ink1)
+                                    .multilineTextAlignment(.center).frame(width: 117)
+                            }
+                        }
+                        .id(type).buttonStyle(.plain)
+                        .accessibilityLabel(type.rawValue)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 16).padding(.vertical, 6)
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .onAppear { proxy.scrollTo(draft.style, anchor: .center) }
+            .onChange(of: draft.style) { _, style in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { proxy.scrollTo(style, anchor: .center) }
+            }
+        }
+    }
+
+    private func soundtrack() -> some View {
+        HStack {
+            Picker(selection: $draft.song) {
+                ForEach(Recap.Song.allCases, id: \.self) { Text($0.label).tag($0) }
+            } label: { Label("音楽", systemImage: "music.note") }
+            .pickerStyle(.menu)
+            .onChange(of: draft.song) { _, value in if !playing { listen(value) } }
+            if draft.song != .silent {
+                Button {
+                    if audition?.isPlaying == true { stopMusic() }
+                    else { listen(draft.song) }
+                } label: {
+                    Image(systemName: audition == nil ? "play.circle" : "stop.circle").font(.title2).frame(width: 44, height: 44)
+                }.buttonStyle(.borderless).accessibilityLabel(audition == nil ? "試聴する" : "試聴を停止")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in stopMusic() }
+    }
+
+    var body: some View {
+        let all = Recap(store.items)
+        let film = draft.film(from: all)
+        let selected = Set(film.items.map(\.id))
+        NavigationStack {
+            List {
+                Section {
+                    stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                } header: {
+                    HStack {
+                        Text("スタイル")
+                        Spacer()
+                        Text("\(Recap.Style.allCases.firstIndex(of: draft.style).map { $0 + 1 } ?? 1) / \(Recap.Style.allCases.count)")
+                            .monospacedDigit()
+                        Image(systemName: "arrow.left.and.right").accessibilityHidden(true)
+                    }.textCase(nil)
+                }
+                Section {
+                    soundtrack()
+                    Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
+                } footer: {
+                    Text(draft.titles ? "写真のない思い出はWish名で表示します。動画の元の音声は入りません。" :
+                        "名前が映らないよう、写真・動画のある思い出だけを使います。動画の元の音声は入りません。")
+                }
+                Section {
+                    Picker("入れる思い出", selection: $draft.mode) {
+                        ForEach(Recap.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                    .onChange(of: draft.mode) { old, new in
+                        if new == .manual && old != .manual && !draft.hasManual {
+                            var prior = draft
+                            prior.mode = old
+                            draft.manual = Set(prior.film(from: all).items.map(\.id))
+                            draft.hasManual = true
+                        }
+                    }
+                    if draft.mode == .manual {
+                        HStack {
+                            Text("\(selected.count) / \(Recap.limit)件").monospacedDigit().foregroundStyle(.secondary)
+                            Spacer()
+                            Button("選択を解除") { draft.manual.removeAll() }.disabled(draft.manual.isEmpty)
+                        }.font(.subheadline)
+                    }
+                    if selected.count == Recap.limit {
+                        Text("入れ替えるには、先にチェックを外してください。").font(.caption)
+                    }
+                    ForEach(all.items) { item in
+                        row(item, selected: selected)
+                    }
+                } header: {
+                    Text(film.items.isEmpty ? "思い出を選択" : film.range).textCase(nil)
+                } footer: {
+                    Text("おすすめは最大10件、手動と写真・動画のみは最大20件です。チェックを変えると手動に切り替わります。")
+                }
+            }
+            .listSectionSpacing(16)
+            .scrollContentBackground(.hidden).background(Theme.Color.paper1)
+            .navigationTitle("ムービーを編集").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("リセット") { confirmReset = true }.disabled(draft == RecapDraft())
+                        .confirmationDialog("編集内容をリセットしますか？", isPresented: $confirmReset, titleVisibility: .visible) {
+                            Button("おすすめに戻す", role: .destructive) { draft = RecapDraft() }
+                            Button("キャンセル", role: .cancel) {}
+                        } message: { Text("Wishと写真・動画はそのまま残ります。") }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
+                    stopMusic()
+                    playing = true
+                } label: {
+                    Label(film.items.isEmpty ? (draft.mode == .media || !draft.titles ? "写真・動画を追加してください" : "思い出を選んでください") :
+                            "\(film.items.count)件を再生  ·  \(film.durationText)", systemImage: "play.fill")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(film.items.isEmpty)
+                    .padding(.horizontal, 20).padding(.vertical, 10).background(.regularMaterial)
+            }
+            .sheet(item: $editing) { item in MemorySheet(item: item) }
+            .fullScreenCover(isPresented: $playing) { MoviePreview(film: film, engine: engine) }
+        }
+        .tint(Theme.Color.green700)
+        .task(id: film.posterKey) {
+            posters = [:]
+            let images = await RecapMovie.posters(film)
+            if !Task.isCancelled { posters = images }
+        }
+        .onDisappear { stopMusic() }
+        .onChange(of: phase) { _, phase in
+            if phase == .background && !playing { engine.reset() }
+        }
+        .onChange(of: film.visualTrack) { _, _ in if !playing { engine.reset() } }
+    }
+    private func row(_ item: BucketItem, selected: Set<Int>) -> some View {
+        let included = selected.contains(item.id)
+        return HStack {
+            Button {
+                var next = selected
+                if included { next.remove(item.id) } else { next.insert(item.id) }
+                draft.manual = next
+                draft.hasManual = true
+                draft.mode = .manual
+            } label: {
+                HStack {
+                    Image(systemName: included ? "checkmark.circle.fill" : "circle").font(.title2)
+                    VStack(alignment: .leading) {
+                        if let date = item.doneAt { Text(Recap.month(date)).font(.caption).foregroundStyle(.secondary) }
+                        Text(item.title).foregroundStyle(Theme.Color.ink0)
+                    }
+                    Spacer()
+                }.contentShape(Rectangle())
+            }
+            .disabled((!included && selected.count >= Recap.limit) || (!draft.titles && item.memoryID == nil))
+            .accessibilityValue(included ? "選択中" : "未選択")
+            Button { stopMusic(); editing = item } label: {
+                Group {
+                    if let id = item.memoryID { MemoryThumbnail(id: id, size: 192) }
+                    else { Image(systemName: "photo.badge.plus") }
+                }.frame(width: 54, height: 54).background(Theme.Color.paper2).clipShape(RoundedRectangle(cornerRadius: 10))
+            }.accessibilityLabel("「\(item.title)」の写真・動画")
+        }.buttonStyle(.borderless)
+    }
+}
+
+private struct MoviePreview: View {
+    let film: Recap
+    @ObservedObject var engine: RecapPlayer
+    var edit: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
+    @State private var player: AVPlayer?
+    @State private var saved = false
+    @State private var saving = false
+    @State private var ended = false
+    @Environment(\.verticalSizeClass) private var heightClass
+    @State private var issue: SaveIssue?
+
+    private enum SaveIssue: Int, Identifiable {
+        case access, write
+        var id: Int { rawValue }
+    }
+
+    @MainActor private func save(_ movie: RecapMovie.Result) {
+        guard !saving, !saved else { return }
+        saving = true
+        player?.pause()
+        Task {
+            defer { saving = false }
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else { issue = .access; return }
+            do {
+                let url = movie.url
+                try await PHPhotoLibrary.shared().performChanges {
+                    _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                }
+                if engine.result === movie { saved = true }
+            } catch { issue = .write }
+        }
+    }
+
+    private func actions(_ movie: RecapMovie.Result) -> some View {
+        VStack(spacing: 10) {
+            if movie.missing > 0 {
+                Text(film.mediaOnly || !film.titles ? "読み込めなかった\(movie.missing)件を除きました。" :
+                        "読み込めなかった\(movie.missing)件はWish名で表示しています。")
+                    .font(.caption)
+            }
+            if movie.stillVideos > 0 {
+                Text("動画\(movie.stillVideos)件は静止画で表示しています。").font(.caption)
+            }
+            ShareLink(item: movie.instagramURL) {
+                HStack {
+                    Image(systemName: "camera").font(.title3)
+                    Text("Instagram用に共有").bold()
+                    Text("音楽なし").font(.caption.bold()).foregroundStyle(.black.opacity(0.65))
+                }.frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(.black).background(.white, in: Capsule())
+            }
+            .simultaneousGesture(TapGesture().onEnded { player?.pause() })
+            Text("共有先でInstagramを選び、リールで曲を追加できます。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button { save(movie) } label: {
+                    Label(saving ? "保存中…" : saved ? "保存済み" : "写真に保存",
+                          systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.disabled(saved || saving)
+                ShareLink(item: movie.url) {
+                    Label(film.song == .silent ? "その他の共有" : "音楽付きで共有", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.simultaneousGesture(TapGesture().onEnded { player?.pause() })
+            }.font(.subheadline.bold())
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, 20)
+        .alert(item: $issue) { issue in
+            if issue == .access {
+                return Alert(title: Text("写真への追加を許可してください"),
+                    message: Text("設定でWishesに写真への追加を許可すると、動画を保存できます。"),
+                    primaryButton: .default(Text("設定を開く")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }, secondaryButton: .cancel(Text("閉じる")))
+            }
+            return Alert(title: Text("動画を保存できませんでした"), message: Text("端末の空き容量を確認して、もう一度お試しください。"))
+        }
+    }
+
+    private var preparation: some View {
+        VStack(spacing: 18) {
+            if let error = engine.error {
+                Image(systemName: "exclamationmark.circle").font(.largeTitle)
+                Text(error).multilineTextAlignment(.center)
+                Button("もう一度試す") { engine.prepare(film, force: true) }.buttonStyle(.bordered)
+            } else {
+                Image(systemName: film.style.icon).font(.largeTitle)
+                Text(film.range).font(.headline)
+                ProgressView(value: engine.progress).tint(.white)
+                Text(engine.progress < 0.1 ? "思い出を読み込んでいます…" :
+                        engine.progress >= 0.95 ? "仕上げています…" : "思い出をつないでいます…")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }.padding(.horizontal, 36).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func playback(_ player: AVPlayer, _ movie: RecapMovie.Result) -> some View {
+        let layout = heightClass == .compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 10))
+        return layout {
+            VideoPlayer(player: player)
+                .overlay {
+                    if ended {
+                        Button {
+                            ended = false
+                            player.seek(to: .zero)
+                            player.play()
+                        } label: {
+                            Label("もう一度見る", systemImage: "arrow.counterclockwise")
+                                .font(.headline).padding().background(.ultraThinMaterial, in: Capsule())
+                        }
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
+                    if let item = event.object as? AVPlayerItem, item === player.currentItem { ended = true }
+                }
+                .onReceive(player.publisher(for: \.timeControlStatus)) { if $0 == .playing { ended = false } }
+            if heightClass == .compact {
+                ScrollView { actions(movie) }.frame(maxWidth: 330)
+            } else {
+                actions(movie)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button("閉じる") { dismiss() }.frame(minHeight: 44)
+                Spacer()
+                Text(film.style.rawValue).font(.subheadline.bold())
+                Spacer()
+                Button("編集") { dismiss(); edit?() }.frame(minHeight: 44)
+            }.padding(.horizontal).disabled(saving)
+            if let player, let movie = engine.result {
+                playback(player, movie)
+            } else { preparation }
+        }
+        .frame(maxWidth: .infinity).background(.black).preferredColorScheme(.dark).tint(.white)
+        .onChange(of: film, initial: true) { _, film in engine.prepare(film) }
+        .onChange(of: engine.result?.url, initial: true) { _, url in
+            player?.pause()
+            player = url.map { AVPlayer(url: $0) }
+            saved = false
+            ended = false
+            if phase == .active { player?.play() }
+        }
+        .onChange(of: phase) { _, next in
+            if next != .active { player?.pause() }
+            if next == .background && engine.result == nil { engine.reset() }
+            if next == .active && engine.result == nil && engine.error == nil { engine.prepare(film) }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            if engine.result == nil { engine.reset() }
+        }
+    }
+}

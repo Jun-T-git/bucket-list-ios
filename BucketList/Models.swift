@@ -195,6 +195,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
     var tags: [String]      // tag keys
     var meta: String
     var done: Bool
+    var memoryID: String? // PHAsset.localIdentifier only
     var doneAt: Date?       // when it was checked off — drives the report
     var via: String?
     var url: String?
@@ -209,7 +210,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
 
     // Decode tolerantly — older payloads may lack `tags` / `doneAt`.
     enum CodingKeys: String, CodingKey {
-        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt, pendingCapture
+        case id, title, priority, seasons, tags, meta, done, doneAt, via, url, savedAt, pendingCapture, memoryID
     }
     init(id: Int, title: String, priority: Priority, seasons: [SeasonTag],
          tags: [String], meta: String, done: Bool, doneAt: Date? = nil,
@@ -232,6 +233,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         tags = (try? c.decode([String].self, forKey: .tags)) ?? []
         meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
         done = (try? c.decode(Bool.self, forKey: .done)) ?? false
+        memoryID = try? c.decode(String.self, forKey: .memoryID)
         doneAt = try? c.decode(Date.self, forKey: .doneAt)
         via  = try? c.decode(String.self, forKey: .via)
         url  = try? c.decode(String.self, forKey: .url)
@@ -252,6 +254,7 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
         try c.encode(tags, forKey: .tags)
         try c.encode(meta, forKey: .meta)
         try c.encode(done, forKey: .done)
+        try c.encodeIfPresent(memoryID, forKey: .memoryID)
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
         try c.encodeIfPresent(via, forKey: .via)
         try c.encodeIfPresent(url, forKey: .url)
@@ -804,7 +807,7 @@ final class AppStore: ObservableObject {
         guard saved else { return }
         if nowDone {
             Haptics.success()
-            flash(doneLine())
+            celebrate(next[idx])
             if lastDocumentSaveSucceeded { Analytics.itemDone(next[idx], source: "list") }
         } else {
             Haptics.light()
@@ -978,12 +981,31 @@ final class AppStore: ObservableObject {
         operation?.finish(saved ? .success : .error, error: .storage)
         guard saved else { return }
         Haptics.success()
-        flash(doneLine())
+        celebrate(next[idx])
         if operation != nil && lastDocumentSaveSucceeded { Analytics.itemDone(next[idx], source: "detail") }
     }
 
     // Checking something off is the product's reward moment — the copy
     // celebrates the milestone instead of confirming a CRUD op.
+    @Published var memoryDetail: BucketItem?
+
+    private func celebrate(_ item: BucketItem) {
+        guard lastDocumentSaveSucceeded else { return }
+        let year = item.doneAt.map { Clock.calendar.component(.year, from: $0) } ?? Clock.year
+        let message = year == Clock.year ? doneLine() : "\(year)年の達成を記録しました。"
+        guard item.memoryID == nil else { flash(message); return }
+        flash(message, duration: 4.5, undoLabel: "写真・動画を追加") { [weak self] in
+            self?.memoryDetail = self?.items.first { $0.id == item.id && $0.done }
+        }
+    }
+
+    func setMemory(id: Int, identifier: String?) -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == id && $0.done }) else { return false }
+        var next = items
+        next[index].memoryID = identifier
+        return storeItemChanges(next, requiring: id)
+    }
+
     private func doneLine() -> String {
         let doneThisYear = items.filter {
             $0.done && ($0.doneAt.map { Clock.calendar.component(.year, from: $0) } == Clock.year)

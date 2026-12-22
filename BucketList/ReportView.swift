@@ -201,6 +201,7 @@ struct ReportView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ScreenHeader(title: "レポート")
+                RecapCard().padding(.horizontal, 20)
 
                 // Summary, pace and seasons are always current-year — fixed.
                 AchievementSummaryCard(r: r)
