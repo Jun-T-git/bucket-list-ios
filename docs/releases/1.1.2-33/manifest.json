@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "version": "1.1.2",
+  "build": "33",
+  "source_commit": "bec5614a16f863ad9bb39cf54c58edbed9b8f406",
+  "source_ref": "codex/wishes-release-112-33",
+  "checked_at": "2026-12-22T20:02:16+09:00",
+  "tools": {
+    "xcode": "26.6 (17F113)",
+    "simulator": "iOS 26.5"
+  },
+  "source_sha256": {
+    "BucketList.xcodeproj/project.pbxproj": "096eb4745b883992f30a1e304a468e9b0b389ec4c55015d6d3422ea4f633d827",
+    "BucketList.xcodeproj/project.xcworkspace/contents.xcworkspacedata": "7f3b00b5c3fdb45242d7b87e1e5c4e25d1fa8129a16c94295ecc4e8ea2235c5f",
+    "BucketList.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved": "08b829c1443e88523d2708a449fe6d46a353bce504006778fa847652e6ee2d2d",
+    "BucketList.xcodeproj/xcshareddata/xcschemes/BucketListTests.xcscheme": "bec7ed689937f10099bcb965e91ad11a24313b395ed86f3f3e6c40ab062a6acd",
+    "BucketList/AddEditSheet.swift": "464f61bf08a71929c8394a727849258ec31deae847b295d4d97a31943a5490e4",
+    "BucketList/Analytics.swift": "beecf417a040585bc8e1c7b05461380005ff0bdf0171a38181411c4c7d1804ee",
+    "BucketList/Assets.xcassets/AccentColor.colorset/Contents.json": "f1d3bdb613ddebcb51db80b754b827154a10ccb4790499fe024aa834642bf32e",
+    "BucketList/Assets.xcassets/AppIcon.appiconset/AppIcon.png": "f104707275145241b4ccb6aacaae7e4076fe2b56ec07868d6e2e8a7b49cc7a46",
+    "BucketList/Assets.xcassets/AppIcon.appiconset/Contents.json": "3725fefca1cc2f15dcff52b03b7db47884c8141e5be1d4e559367b76117f8c48",
+    "BucketList/Assets.xcassets/Contents.json": "0fd49ba3c3585c709678e0046a821c3c60685ec7063720d30d3a3448be3a208b",
+    "BucketList/BucketList.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "BucketList/BucketListApp.swift": "239ac1c44b7528c3a9a305420d49a47a35b828df075153afbe4b1f66f1a65d21",
+    "BucketList/Capture/CandidateGenerator.swift": "7950f9162da6e9f316fc08f49fa3163d4acd24c974d3cd6cd9f06455a742c01e",
+    "BucketList/Capture/DeferredCapture.swift": "6575cb2e47450d37e7ee4a5a22f9d79afb4e7f71430262f685def2edea32529b",
+    "BucketList/Capture/ImageWish.swift": "fc5d855cc2a3d00be60a01ced21d23d36ed752d3be2995452c4600b9c4fce0aa",
+    "BucketList/Capture/ItemCandidate.swift": "cce93cd851a6cf49b0dcb2b7cc2ce7bb51fe6e39b92eb2138de951b5d312c284",
+    "BucketList/Capture/OnDeviceModel.swift": "71a89f76eea3bc3ff19d8dd071e660c8dfeefc443a7faf661262a1241ec1d63c",
+    "BucketList/Capture/RuleBasedCandidate.swift": "7b7684f9955965aab75c7eaa0aba463dbe8d0696755234f2455f23fd3a5adddb",
+    "BucketList/Capture/ScreenshotCapture.swift": "09dbce838ae0501f6db67064c93e581f1369fa8e2d15e66d9ae9a3bb0e73237b",
+    "BucketList/Capture/SharedInput.swift": "e5aca22c69e048a5208d563f65dd05d52a680b88e30ad66c4118afaf6d416d70",
+    "BucketList/Capture/URLMetadata.swift": "72b4c44c7a29b381a08eae746d760a7f8aa577d27700dc7ed2ee66f743ee3684",
+    "BucketList/Components.swift": "27abc93c9afccf70b84b8200e75f08c0621667751a3abe31db3eb498495d28ff",
+    "BucketList/ContentView.swift": "2da5c2cceffb60a69e0c773305a3c402fb7fcf07b536f8f68349356b41e32a89",
+    "BucketList/DetailSheet.swift": "d09a55cccf748c1f720fa51cb5afddf6c61439384d504f9b8197666cc4d18c34",
+    "BucketList/FilterSheet.swift": "83b0470bc5f762931906a859b2eda6d36ed73addfd1c41b05d87871406e48078",
+    "BucketList/GoogleService-Info.plist": "ac6e42eb1fee29b259eac93bb0647c853fb3dfba6c1fdbab4c1712b5bbcf2b37",
+    "BucketList/HomeView.swift": "b83134aea5d25dd763fb8ed6c1f6909cac9855c7cf2cb86c45ba1609f2a51756",
+    "BucketList/Info.plist": "85bb8963c4a9618a4526082e1d0e1b4f6512ca78ca66ed3470a00ffb3ef5c73d",
+    "BucketList/ItemForm.swift": "42295763ed1a6fceafe31da96adfb758e4b0d9ea70daa713bf60d34bb6ff236c",
+    "BucketList/Memory.swift": "89df5a7da2bb02d61b6128408a682d43a6ed9c3e015dc3eff9e362f6c11bf417",
+    "BucketList/Models.swift": "587a68e91f4e460403cb2e7da73a99bd92b4de1f14e465df7c648b9874e63565",
+    "BucketList/OnboardingView.swift": "8dbe2830e961ed2d73ad1c052e5800175ba5643c8ecf24810af2af7883b4639c",
+    "BucketList/PaywallView.swift": "e044da48de4d3536874b5ec3a6b5513276f92c120bf34210e629421b56e14cc4",
+    "BucketList/Preview Content/Preview Assets.xcassets/Contents.json": "0fd49ba3c3585c709678e0046a821c3c60685ec7063720d30d3a3448be3a208b",
+    "BucketList/PrivacyInfo.xcprivacy": "4e1eb6948efd5ab529527615a1f3e91b5e66d5e81742790754276da366dec7b6",
+    "BucketList/ProStore.swift": "57ebb7aafb7a4ae988d80339b017852c915ee9337048fb95521e52e4491dfb0f",
+    "BucketList/Products.storekit": "2e8c01c8559c7acfc52f289e5d4a661046d601a7c72aa30e1e1fd408cd81bce4",
+    "BucketList/Recap.swift": "86e2811d6cd869f18fe851250813aa72297d9e91c107f7d576454eef8f63f3be",
+    "BucketList/RecapMovie.swift": "4a843eef35d833f88ec7b067f1fa5b61dd9a9d768ffe41f1dedc05f1f1b6d0ae",
+    "BucketList/RecapSelection.swift": "94b60143161c1d354d67e59a5c90a5051d7c94ae8c1a1b14dbae168e3a122d51",
+    "BucketList/ReportView.swift": "689cc4fae58e08de6f8a0c6db0a2d6555d1ded6a9f81d32f8895565921efbd18",
+    "BucketList/SelectAllTextField.swift": "f4be53061d4955d53fd5500e9e6094df008d2da064c2df6cab97a42df5b273ed",
+    "BucketList/SettingsView.swift": "7a2c7a1be4c5c75052b8de418118bfb246147968f5bc10524f5fcf81dc5c3dd1",
+    "BucketList/SplashView.swift": "e081ca4bad11c56463ae7337c1dd7e6f754ddc9de9b4bad05c92b2809d0342d2",
+    "BucketList/Stroll.m4a": "6a23deafa108afbf05bb77be61d1686b4b81161e20450a55e957b1647e449aae",
+    "BucketList/Sunlit.m4a": "84b20be6288f7f240ebc21cd2cc351a65351dc4e793e59c3ad070969b6a30440",
+    "BucketList/Theme.swift": "0145c448052270bffaac4de3f6e74f1b0dbe25cc6187f8edce697bd84bc4fa97",
+    "BucketList/Together.m4a": "ad083aad056877639ed56f667d519c0fb119371e7d69adb0aa3d12ebed62d5fa",
+    "BucketListTests/AnalyticsLogicTests.swift": "80debd3068d91820bcbe374d41805f14ebc8d07d6a0ee99ea6b46dcc2192cffb",
+    "BucketListTests/CaptureLogicTests.swift": "739ae0912ea6b361bdb42b5e360f4b15daad916567a6f4858288d653dcb61d8b",
+    "BucketListTests/CoreModelTests.swift": "cb638146a711c6bc35a65146c3a5e1b6ea9f5d08c757450dab454a633afd4d94",
+    "BucketListTests/NudgeAndSeasonPlanTests.swift": "1e4d0816d96cde98715b06ac84b4071b7b783a1c0fed6af557d5c70d1e6430ed",
+    "BucketListTests/RecapTests.swift": "e14b04de20152af752e762259561b447da958b210e54102afaa8343d76d8d539",
+    "ShareExtension/Info.plist": "e13905ddd8e46aa81413f9772f5e2d264c44eb998eb628b9625e670599f461e3",
+    "ShareExtension/PrivacyInfo.xcprivacy": "9f3e8fc6cfa7f13e84760a14be347f76a5ed2ec86507d7d4062906e521769b1a",
+    "ShareExtension/ShareComposeView.swift": "ffcc8b67015c9a1c4aa7d0f6793f9fc9b32c52894cde7d57040b8d6e0c94e87f",
+    "ShareExtension/ShareExtension.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "ShareExtension/ShareViewController.swift": "dac65520fce21630a740b27ca075105fb1dd168b2fec5ff1e5380ed0e5c27108",
+    "WidgetExtension/Info.plist": "228e94e81164c1de524699514a01acb24031dfeef4c1a9bf3ad34a9efddd8afe",
+    "WidgetExtension/PrivacyInfo.xcprivacy": "1d8e0c58aacc1fe2c65f14822b2900fcec94bc74cca779e3c4a0d089faa1178e",
+    "WidgetExtension/WidgetExtension.entitlements": "533ff678503f954140f9d02bea48a8de48fcc8132f95a9fd92615ea0e38cad96",
+    "WidgetExtension/WishesWidget.swift": "b18c44b186de975ff1f50dc69000646d83797557a673117f297ff03d4e394086",
+    "WidgetExtension/WishesWidgetViews.swift": "1bd1cb44a1f6a0b0e0dae581f97acb26c92b17f0413ba7dc5220e2efacb8bfe1",
+    "scripts/ExportOptions.plist": "2fd4ebc209ba818b34c5c8bbcf82854b0b928151446fb581cdf5a1300c54a1a8"
+  },
+  "archive": {
+    "teratech.BucketList": {
+      "version": "1.1.2",
+      "build": 33,
+      "app_group_verified": true,
+      "symbols_match": true,
+      "binary_sha256": "0c48af8203063938314831af728fc6948d28e0ee5edc762f5d00e2ff273e1a60"
+    },
+    "teratech.BucketList.Widget": {
+      "version": "1.1.2",
+      "build": 33,
+      "app_group_verified": true,
+      "symbols_match": true,
+      "binary_sha256": "a0dd274b4e8ec7c96563b37d177524b23b18667c2fce389b59d40888effeca55"
+    },
+    "teratech.BucketList.ShareExtension": {
+      "version": "1.1.2",
+      "build": 33,
+      "app_group_verified": true,
+      "symbols_match": true,
+      "binary_sha256": "7d82d5439dbd69ea35ee0a4ce7ce6826063dffe5be1d26b50030eeaf83e3b08b"
+    }
+  },
+  "verification": {
+    "previous_public": "1.1.1 (12)",
+    "typecheck": true,
+    "simulator_build": true,
+    "tests": {
+      "passed": 175,
+      "failed": 0,
+      "skipped": [
+        "compareOnDeviceImageRoutes"
+      ]
+    },
+    "review": "独立レビューでURLの再入力・候補保存の計測・日付欠損の旧データを修正。旧データ再読込テスト追加。",
+    "share_sheet": "公開投稿5リンクでタイトルと保存可否を確認。合成投稿3件、画像2件の保存と再読込を確認。画像1件はテストの待ち時間不足で初回の表示判定に失敗。保存内容を確認し表示待ちで再試験成功。",
+    "app_input": "4件の公開投稿を反映。URLの末尾編集と復元後の再解析を確認。",
+    "memories": "写真添付、達成、再起動後のレポート、再生、写真への動画保存、システム共有画面を確認。MP4 1080×1920、7.5秒、音声あり。",
+    "candidate_review": "afcf755で初回起動・手入力・権限拒否・再起動・ムービー編集を確認。UI試験末尾で閉じた後に再度閉じる操作を要求し失敗。レポートへの復帰は画面で確認。",
+    "limitations": [
+      "実機、iCloud上のみの素材、OSによるバックグラウンド実行時刻は未検証。",
+      "iOS 27画像直接入力は今回のSDKに含まない。",
+      "公開URLの取得とタイトルの精度は投稿や環境によって変わる。"
+    ]
+  },
+  "app_store": {
+    "version": "1.1.2",
+    "build": "33",
+    "processing": "VALID",
+    "release_type": "AFTER_APPROVAL",
+    "version_state": "WAITING_FOR_REVIEW",
+    "submission_state": "WAITING_FOR_REVIEW",
+    "submitted_at": "2026-12-22T11:01:59.838Z"
+  },
+  "warnings": [
+    "iOS 26.5 SDKに対する2027年4月からの変更予告。",
+    "FirebaseAnalytics、GoogleAdsOnDeviceConversion、GoogleAppMeasurement、GoogleAppMeasurementIdentitySupportのdSYM送信警告。本体と両拡張のdSYMは照合済み。"
+  ]
+}
