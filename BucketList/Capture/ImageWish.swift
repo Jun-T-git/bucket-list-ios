@@ -305,10 +305,15 @@ extension ImageWish {
 
     // Keep inference independent of the input channel. The caller verifies
     // the quoted spans against the original material before displaying them.
-    static func readSubject(_ text: String, visualHint: String? = nil) async -> Reading? {
+    static func readSubject(_ text: String, visualHint: String? = nil, post: Bool = false) async -> Reading? {
         guard !text.isEmpty, !Task.isCancelled else { return nil }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), SystemLanguageModel.default.availability == .available {
+            let task = post ? """
+            投稿の主題はジャンル名より具体的に、行動を思い出せる最短のまとまりを選ぶ。
+            見出しの括弧内や引用にも着目。作るなら完成物、練習なら技能、場所での催しなら催しの名前まで残す。
+            ブランドや地名が続く場合は、それを含む一続きの名称を優先。単独の材料・道具・出演者・分類語に省略しない。
+            """ : ""
             let prompt = String(text.prefix(1200)) + (visualHint.map { "\n画像認識の参考情報（誤り得る）：" + $0 } ?? "")
             return await OnDeviceModel.withTimeout(seconds: OnDeviceModel.timeout) {
                 let session = LanguageModelSession(instructions: """
@@ -317,7 +322,7 @@ extension ImageWish {
                 投稿者・掲載サイト・宣伝文句・操作ボタン・感想は対象から外す。一般的な分類語だけに省略しない。
                 行き先なら施設名、欲しい物なら製品名、催しや作品なら正式名、学びや体験なら内容、作り方なら完成品の名前。
                 材料や手順が中心なら料理、店の名物なら飲食。根拠がないときは不明。
-                """)
+                """ + (task.isEmpty ? "" : "\n" + task))
                 guard let reading = try? await session.respond(to: prompt, generating: WishReading.self,
                     options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 128)).content else { return nil }
                 return Reading(subject: reading.subject, detail: reading.detail,

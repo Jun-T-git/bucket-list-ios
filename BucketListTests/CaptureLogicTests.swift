@@ -866,3 +866,23 @@ struct WebSubjectTests {
         #expect(!ImageWish.canPair("チョコレート", with:"スイーツ"))
     }
 }
+
+struct RecipeIntentTests {
+    @MainActor @Test func recipeAndRestaurantAreDistinct() async throws {
+        let url = try #require(URL(string: "https://example.org/details"))
+        for (kind, expected) in [("Recipe", "手作りかぼちゃスープ"), ("Restaurant", "かぼちゃスープ")] {
+            let page = """
+            <title>かぼちゃスープ</title><script type="application/ld+json">
+            {"@type":"\(kind)","name":"かぼちゃスープ"}
+            </script>
+            """
+            let md = MetadataFetcher.withHead(LinkMetadata(resolvedURL:url,sourceType:.web),
+                                              data:Data(page.utf8),charset:nil)
+            let item = await CandidateGenerator.resolve(metadata:md,memo:"",caption:"",existingTags:Tags.defaults)
+            #expect(item.title == expected)
+            #expect(item.tags.contains("food"))
+            #expect(item.bestURL == url)
+        }
+        #expect(CandidateGenerator.recipeTitle("手作りアップルパイのレシピ") == "手作りアップルパイ")
+    }
+}

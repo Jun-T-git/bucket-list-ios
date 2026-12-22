@@ -84,7 +84,8 @@ enum CandidateGenerator {
         }
         if allowSuggestions, memo.isEmpty, caption.isEmpty, let match = pageTitle(metadata) {
             let hints = [match.tag].compactMap { $0 } + Classifier.tags(match.name)
-            return ItemCandidate(title: match.name, tags: TagValidator.validate(hints, against: existingTags),
+            let title = match.recipe ? recipeTitle(match.name) : match.name
+            return ItemCandidate(title: title, tags: TagValidator.validate(hints, against: existingTags),
                                  seasons: Classifier.seasons(match.name), priority: Classifier.priority(match.name),
                                  confidence: 0.75, needsUserConfirmation: false,
                                  sourceURL: metadata.resolvedURL, canonical: metadata.canonical)
@@ -102,7 +103,7 @@ enum CandidateGenerator {
                 field.replacingOccurrences(of: #"(?i)(?<![\w.])@[a-z0-9_][a-z0-9_.]*"#,
                                            with: " ", options: .regularExpression)
             }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            if let reading = await ImageWish.readSubject(text),
+            if let reading = await ImageWish.readSubject(text, post: true),
                let title = quotedTitle(reading, text: text) {
                 let rule = RuleBasedCandidate.make(metadata: metadata, memo: memo, sharedText: caption,
                                                    allTags: existingTags)
@@ -157,6 +158,7 @@ enum CandidateGenerator {
         func useful(_ name: String) -> Bool {
             ScreenshotCapture.compactTitle(name) && !GenericTitle.isGeneric(name) &&
                 !RuleBasedCandidate.isSectionLabel(name) &&
+                !["スケジュール", "カレンダー", "営業日", "開催日程", "開催概要"].contains(name) &&
                 metadata.siteName?.caseInsensitiveCompare(name) != .orderedSame &&
                 !name.hasSuffix("公式") && !name.contains("�")
         }
@@ -176,7 +178,17 @@ enum CandidateGenerator {
         }
         guard names.count == 1, let name = names.first else { return nil }
         let intent = WishDecision.inferred(name, text: heading)
-        return PageSubject(name: name, tag: intent.tag ?? Classifier.tags(heading).first)
+        return PageSubject(name: name, tag: intent.tag ?? Classifier.tags(heading).first,
+                           recipe: intent == .cook && heading.contains("レシピ"))
+    }
+
+    static func recipeTitle(_ raw: String) -> String {
+        let name = raw.replacingOccurrences(of: #"(?:の作り方|の?レシピ)$"#, with: "",
+                                             options: .regularExpression)
+        if name.hasPrefix("手作り") { return name }
+        let cooked = "手作り" + name
+        guard ScreenshotCapture.compactTitle(name) else { return raw }
+        return ScreenshotCapture.compactTitle(cooked) ? cooked : name
     }
 
     static func quotedTitle(_ reading: ImageWish.Reading, text: String) -> String? {
@@ -184,9 +196,7 @@ enum CandidateGenerator {
         let detail = reading.detail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard reading.intent != .unknown, ScreenshotCapture.compactTitle(name),
               !name.contains("�"), text.contains(name) else { return nil }
-        if reading.intent == .cook, !name.hasPrefix("手作り"), ScreenshotCapture.compactTitle("手作り" + name) {
-            return "手作り" + name
-        }
+        if reading.intent == .cook { return recipeTitle(name) }
         if reading.intent == .taste, ImageWish.canPair(name, with: detail),
            ScreenshotCapture.compactTitle(detail), text.contains(detail),
            ScreenshotCapture.compactTitle(name + "の" + detail) {

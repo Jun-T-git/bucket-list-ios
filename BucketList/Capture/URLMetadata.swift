@@ -139,6 +139,7 @@ struct LinkMetadata: Sendable {
 struct PageSubject: Sendable {
     let name: String
     let tag: String?
+    var recipe = false
     static let tags = [
         "Product": "shopping", "ProductGroup": "shopping", "Recipe": "food",
         "Restaurant": "food", "CafeOrCoffeeShop": "food", "Bakery": "food",
@@ -390,7 +391,7 @@ enum MetadataFetcher {
                     guard (2...30).contains(name.count), !GenericTitle.isGeneric(name),
                           !name.contains("�"), !name.contains("<"), !name.contains(">"),
                           title.localizedCaseInsensitiveContains(name) else { continue }
-                    subjects[name] = PageSubject(name: name, tag: kind)
+                    subjects[name] = PageSubject(name: name, tag: kind, recipe: types.contains("Recipe"))
                 }
             }
         }
