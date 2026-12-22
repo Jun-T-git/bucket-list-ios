@@ -318,8 +318,7 @@ struct ShareComposeView: View {
                         importAdopted = true
                         urlState = .ok
                         Analytics.captureResult("ok", source: "share")
-                    } else if c.readable, PostContext.supports(SourceType.detect(from: c.bestURL)),
-                              ScreenshotCapture.compactTitle(c.title), !c.title.hasPrefix("この") {
+                    } else if c.isSocialSuggestion {
                         applyAI(c)
                         urlState = .suggested
                         operation.finish(.success)

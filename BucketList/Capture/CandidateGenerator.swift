@@ -74,10 +74,17 @@ enum CandidateGenerator {
     // Shared by normal imports and offline tests using synthetic metadata.
     static func resolve(metadata: LinkMetadata, memo: String, caption: String,
                         existingTags: [TagDef]) async -> ItemCandidate {
+        let social = [.instagram, .tiktok, .x].contains(metadata.sourceType)
+        if social, memo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let venue = PostContext.featuredVenue([caption, metadata.description ?? ""].joined(separator: "\n")) {
+            let keys = [venue.intent.tag].compactMap { $0 } + Classifier.tags(venue.title)
+            return ItemCandidate(title: venue.title, tags: TagValidator.validate(keys, against: existingTags),
+                                 seasons: Classifier.seasons(venue.title), priority: .maybe, confidence: 0.7,
+                                 needsUserConfirmation: false, sourceURL: metadata.resolvedURL, canonical: metadata.canonical)
+        }
         let model = await OnDeviceModel.generate(metadata: metadata, memo: memo,
                                                   sharedText: caption, existingTags: existingTags)
         var candidate: ItemCandidate
-        let social = [.instagram, .tiktok, .x].contains(metadata.sourceType)
         if let model, !model.shouldConfirm, !social || ScreenshotCapture.compactTitle(model.title) {
             candidate = model
         } else {
@@ -145,13 +152,69 @@ enum PostContext {
         return sources.contains { compact($0).contains(name) }
     }
 
+    // A location pin can sit inside a single long line. Quoted station names
+    // further down the directions are not the destination of the post.
+    static func featuredVenue(_ raw: String) -> (title: String, intent: WishDecision.Intent)? {
+        let text = String(raw.prefix(3200))
+        let lines = text.components(separatedBy: .newlines)
+        var venues = Set<String>()
+        var dishes = Set<String>()
+        var hotel = false
+        func venue(_ rawName: String) {
+            var name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isHotel = name.lowercased().hasPrefix("hotel ") || name.contains("ホテル") || name.contains("旅館")
+            if name.count > 20 && name.lowercased().hasPrefix("hotel ") {
+                name = String(name.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            }
+            guard ScreenshotCapture.compactTitle(name), !name.hasSuffix("駅"),
+                  name.range(of: #"(住所|アクセス|最寄り|丁目|番地|徒歩|^[0-9]|\d-\d)"#, options: .regularExpression) == nil else { return }
+            hotel = hotel || isHotel
+            venues.insert(name)
+        }
+        func shop(_ name: String) -> Bool {
+            name.count >= 4 && name.hasSuffix("店") && !["飲食店", "おすすめ店", "人気店", "専門店", "取扱店", "販売店"].contains(name)
+        }
+        for match in text.matches(of: #/📍[\t ]*([^\n📍,，■◆｜|#＃。!！?？]{2,80})/#) {
+            venue(String(match.1))
+        }
+        let pins = text.filter { $0 == "📍" }.count
+        if pins > 1 { return nil }
+        for (index, rawLine) in lines.enumerated() {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if shop(line), index + 1 < lines.count,
+               lines[index + 1].trimmingCharacters(in: .whitespaces).hasPrefix("@") {
+                venue(line)
+            }
+            for match in line.matches(of: #/[「『“]([^「」『』“”\n]{2,20})[」』”]/#) {
+                let name = String(match.1)
+                if shop(name) { venue(name) }
+                if ScreenshotCapture.compactTitle(name),
+                   name.range(of: #"(パフェ|フォンデュ|ケーキ|ラーメン|アイス|プリン|ピザ|寿司|定食|カレー|バーガー|パスタ|ランチ|かき氷|大福)$"#, options: .regularExpression) != nil {
+                    dishes.insert(name)
+                }
+            }
+        }
+        guard venues.count == 1, let name = venues.first else { return nil }
+        if let marked = markedSubject(text), !marked.contains(name) { return nil }
+        if hotel { return (name, .stay) }
+        if dishes.count == 1, let dish = dishes.first, !name.contains(dish),
+           ScreenshotCapture.compactTitle(name + "の" + dish) { return (name + "の" + dish, .taste) }
+        // Keep labelled single-line posts on the existing menu-aware path.
+        if pins == 1 && markedSubject(text) == name { return nil }
+        let hint = WishDecision.inferred(name, text: text)
+        if hint == .unknown && text.range(of: "グルメ|お出汁|だし専門|だしの|ランチ|お菓子|和菓子|スイーツ|お弁当", options: .regularExpression) != nil {
+            return (name, .taste)
+        }
+        return (name, hint == .unknown ? .other : hint)
+    }
+
     static func draft(_ raw: String, tags: [TagDef]) -> ItemCandidate? {
         let lines = clean(raw).components(separatedBy: .newlines)
         return ImageWish(lines: lines, labels: [:]).candidates(tags: tags).first
     }
 
     static func soleSubject(_ text: String) -> String? {
-        guard text.split(whereSeparator: \.isNewline).count == 1 else { return nil }
+        guard text.split(whereSeparator: \.isNewline).count == 1, !text.contains("「"), !text.contains("『") else { return nil }
         guard let name = markedSubject(text) else { return nil }
         return ScreenshotCapture.titles([name]).first
     }

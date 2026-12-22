@@ -27,6 +27,13 @@ struct ItemCandidate {
     static let lowConfidenceThreshold = 0.5
     var shouldConfirm: Bool { needsUserConfirmation || confidence < Self.lowConfidenceThreshold }
 
+    // A grounded but tentative social title is editable in both entry points.
+    // This never authorizes an automatic background overwrite.
+    var isSocialSuggestion: Bool {
+        readable && shouldConfirm && PostContext.supports(SourceType.detect(from: bestURL))
+            && ScreenshotCapture.compactTitle(title) && !title.hasPrefix("この")
+    }
+
     // Safe placeholder used whenever nothing better could be derived.
     static func fallback(url: URL?) -> ItemCandidate {
         ItemCandidate(

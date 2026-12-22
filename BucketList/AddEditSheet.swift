@@ -120,7 +120,9 @@ struct AddEditSheet: View {
     private var urlNotice: String? {
         if (urlState == .lowConfidence || urlState == .failed),
            PostContext.supports(SourceType.detect(from: URLSafety.normalized(urlInput))) {
-            return "投稿の内容を特定できませんでした。タイトルを入力するか、スクリーンショットをWishesに共有してください。"
+            return urlState == .lowConfidence
+                ? "投稿からタイトルを絞れませんでした。タイトルを入力して保存できます。"
+                : "投稿の本文を取得できませんでした。スクリーンショットを共有するか、タイトルを入力してください。"
         }
         switch urlState {
         case .invalidFormat: return "URLの形式で入力してください"
@@ -153,7 +155,11 @@ struct AddEditSheet: View {
                     onAddCustomTag: { store.addCustomTag($0) },
                     urlText: $urlInput,
                     onUrlChanged: handleUrlChanged,
-                    onUrlSubmit: { autoTask?.cancel(); onUrlSettled() },
+                    onUrlSubmit: {
+                        autoTask?.cancel()
+                        if urlState == .failed || urlState == .lowConfidence { lastQueriedURL = "" }
+                        onUrlSettled()
+                    },
                     isGenerating: isGenerating,
                     preview: previewModel,
                     onApplyPreview: applyPreview,
@@ -265,6 +271,7 @@ struct AddEditSheet: View {
         }
         if v.trimmingCharacters(in: .whitespaces) != lastQueriedURL {
             cancelImport()
+            pendingCandidate = nil
             captureApplied = false
         }
         // 自動分類オフ時は URL の自動読み取り（AI補完）自体を行わないので、
@@ -342,6 +349,10 @@ struct AddEditSheet: View {
                         urlState = .ok
                         Haptics.success()
                         Analytics.captureResult("ok", source: "app")
+                    } else if c.isSocialSuggestion {
+                        pendingCandidate = c
+                        urlState = .ok
+                        Analytics.captureResult("low_confidence", source: "app")
                     } else if c.readable {
                         // Read the link but couldn't confidently name it — don't
                         // offer a placeholder preview to adopt; ask the user to fill

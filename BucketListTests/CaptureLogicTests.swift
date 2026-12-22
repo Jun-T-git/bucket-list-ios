@@ -241,6 +241,21 @@ struct SharedInputTests {
 }
 
 struct LinkIntentTests {
+    @Test func bothEntryPointsShowOnlyReviewableDrafts() throws {
+        let link = try #require(URL(string: "https://vt.tiktok.com/demo/"))
+        var candidate = ItemCandidate.fallback(url: link)
+        #expect(!candidate.isSocialSuggestion)
+        candidate.readable = true
+        for name in ["", "この商品", "この作品", "投稿を保存してね"] {
+            candidate.title = name
+            #expect(!candidate.isSocialSuggestion)
+        }
+        candidate.title = "星浜の温泉旅館"
+        #expect(candidate.isSocialSuggestion && candidate.shouldConfirm)
+        candidate.sourceURL = nil
+        #expect(!candidate.isSocialSuggestion)
+    }
+
     @Test func salvageOnlyGroundedSubjectFromSentence() {
         let decision = WishDecision(subject: "青空プリン", title: "絶対に青空プリンを買いたい", printedName: "架空店", intent: .buy)
         #expect(!decision.validForLink(["青空プリン"]))
@@ -298,6 +313,18 @@ struct LinkIntentTests {
 }
 
 struct SocialMetadataTests {
+    @Test func venueOutranksTransitAndPromotionalQuotes() {
+        let hotel = "温泉旅行ならここ！📍 HOTEL THE HIGHLAND RESORT, a collection ■アクセス 「青空」駅から「星浜」駅へ"
+        #expect(PostContext.featuredVenue(hotel)?.title == "THE HIGHLAND RESORT")
+        #expect(PostContext.featuredVenue(hotel)?.intent == .stay)
+        #expect(PostContext.featuredVenue("「秘密のテーマパーク」のような「星浜茶屋（ほしはま）港店」！")?.title == "星浜茶屋（ほしはま）港店")
+        let menu = "人気の「抹茶パフェ」を紹介\n喫茶青空 海岸店\n@demo"
+        #expect(PostContext.featuredVenue(menu)?.title == "喫茶青空 海岸店の抹茶パフェ")
+        #expect(ImageWish(lines: menu.components(separatedBy: .newlines), labels: [:]).candidates(tags: []).first?.title == "喫茶青空 海岸店の抹茶パフェ")
+        #expect(PostContext.featuredVenue("📍東口店 📍西口店") == nil)
+        #expect(PostContext.featuredVenue("アクセスは「渋谷」駅から") == nil)
+    }
+
     @Test func publicEmbedCaptionsAreReadable() throws {
         let post = try #require(URL(string: "https://www.tiktok.com/@demo/video/123"))
         let raw = #"{"title":" ","html":"<section><a>@demo</a>星浜花火大会<a>#花火</a></section>"}"#

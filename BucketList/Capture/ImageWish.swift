@@ -171,6 +171,7 @@ struct ImageWish {
     // a visible dish can both matter to someone deciding where to go.
     func candidates(tags: [TagDef], model: Reading? = nil) -> [ItemCandidate] {
         let scene = visual
+        let venue = PostContext.featuredVenue(text)
         let marked = PostContext.markedSubject(text).flatMap { ScreenshotCapture.titles([$0]).first }
         let names = ScreenshotCapture.titles(lines).filter {
             !["レシピ", "作り方", "材料", "おすすめ", "グルメ", "営業時間", "メニュー", "写真", "動画"].contains($0)
@@ -196,7 +197,7 @@ struct ImageWish {
             ["「" + name + "」", "『" + name + "』", "“" + name + "”"].contains(where: text.contains)
         }
         let specific = quoted ?? names.first { Self.hasSubjectCue($0) }
-        let subject = explicit ?? knownDish ?? specific ?? scene?.subject
+        let subject = venue?.title ?? explicit ?? knownDish ?? specific ?? scene?.subject
         guard let subject else { return [] }
         var choices: [ItemCandidate] = []
         func add(_ title: String, _ purpose: Intent) {
@@ -208,6 +209,7 @@ struct ImageWish {
                                          confidence: 0.6, needsUserConfirmation: true,
                                          sourceURL: nil, canonical: nil))
         }
+        if let venue { add(venue.title, venue.intent) }
         if intent == .cook, let recipe = knownDish ?? explicit ?? dish ?? specific {
             let name = recipe.replacingOccurrences(of: "^(手作り|おうち|自家製)", with: "", options: .regularExpression)
                 .replacingOccurrences(of: "(の作り方|のレシピ|レシピ)$", with: "", options: .regularExpression)
