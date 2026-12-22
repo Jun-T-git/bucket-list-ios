@@ -72,7 +72,20 @@ enum RecapMovie {
         }
         guard !items.isEmpty else { throw Unavailable() }
         let dates = Recap(items).range
-        let gallery = items.compactMap { thumbnails[$0.id] }
+        let gallery: [UIImage] = film.style == .album || film.style == .path
+            ? highlights(items, thumbnails: thumbnails, limit: 3).map { index in
+                if let image = thumbnails[items[index].id] { return image }
+                return UIGraphicsImageRenderer(size: CGSize(width: 320, height: 320)).image { ctx in
+                    UIColor(red: 0.12, green: 0.24, blue: 0.21, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 320))
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.alignment = .center
+                    (items[index].title as NSString).draw(with: CGRect(x: 24, y: 122, width: 272, height: 80),
+                        options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                        attributes: [.font: UIFont.systemFont(ofSize: 23), .foregroundColor: UIColor.white,
+                                     .paragraphStyle: paragraph], context: nil)
+                }
+            } : []
         _ = prepareFolder
         try FileManager.default.createDirectory(at: outputFolder, withIntermediateDirectories: true)
         let base = outputFolder.appendingPathComponent("Wishes-\(UUID())")
@@ -108,6 +121,7 @@ enum RecapMovie {
         let total = items.count + 2
         var missing = film.items.count - items.count
         var stillVideos = 0
+        var calendarFrame: CGImage?
         var previous: CIImage?
         for index in 0..<total {
             try Task.checkCancellation()
@@ -115,10 +129,7 @@ enum RecapMovie {
             var still: CIImage?
             var video: AVAssetImageGenerator?
             var clipDuration: Double?
-            if index == 0, pages == nil, let id = items.last(where: { thumbnails[$0.id] != nil })?.memoryID,
-               let asset = MemoryLibrary.asset(id), let cover = await MemoryLibrary.image(asset, size: 1440) {
-                still = CIImage(image: cover, options: [.applyOrientationProperty: true])
-            } else if let asset = MemoryLibrary.asset(item?.memoryID) {
+            if let asset = MemoryLibrary.asset(item?.memoryID) {
                 if asset.mediaType == .video, let source = await MemoryLibrary.video(asset) {
                     let generator = AVAssetImageGenerator(asset: source)
                     generator.maximumSize = pixels.size
@@ -168,7 +179,7 @@ enum RecapMovie {
                         if pageImage == nil, let still, let cg = context.createCGImage(still, from: still.extent) {
                             pageImage = UIImage(cgImage: cg)
                         }
-                        guard pages.draw(into: pixel, scene: index, t: t, media: pageImage) else { throw Failure.encoding }
+                        guard pages.draw(into: pixel, scene: index, t: t, media: pageImage, calendarFrame: &calendarFrame) else { throw Failure.encoding }
                     } else if let overlay {
                         var scene = background
                         if let still {
@@ -284,7 +295,14 @@ enum RecapMovie {
                 ctx.setShadow(offset: .zero, blur: 9, color: UIColor.black.withAlphaComponent(0.65).cgColor)
             }
             if cover || end {
-                if end && !gallery.isEmpty {
+                if cover && !gallery.isEmpty {
+                    let side: CGFloat = gallery.count == 3 ? 206 : 300
+                    for (k, image) in gallery.enumerated() {
+                        let dx = CGFloat(k) - CGFloat(gallery.count - 1) / 2
+                        photo(image, center: CGPoint(x: 360 + dx * (side + 24), y: 517),
+                              side: side, angle: 0)
+                    }
+                } else if end && !gallery.isEmpty {
                     let n = min(3, gallery.count)
                     for i in 0..<n {
                         let d = CGFloat(i) - CGFloat(n-1)/2
@@ -292,7 +310,7 @@ enum RecapMovie {
                               side: n == 1 ? 390 : 264, angle: d*0.135)
                     }
                 }
-                let y: CGFloat = end && !gallery.isEmpty ? 770 : 521
+                let y: CGFloat = !gallery.isEmpty ? 770 : 521
                 text(end ? "Wishes" : (style == .path ? "Along the way" : "Little moments"),
                      y: y, size: 78, face: "Baskerville-Italic", spacing: 0)
                 text(end ? "叶えたこと   /   \(count) 件" : dates, y: y+107, size: 23, spacing: 3)
@@ -319,18 +337,43 @@ enum RecapMovie {
         return CIImage(cgImage: image.cgImage!).transformed(by: CGAffineTransform(scaleX: 2.0/3, y: 2.0/3))
     }
 
+    static func highlights(_ items: [BucketItem], thumbnails: [Int: UIImage], limit: Int) -> [Int] {
+        let photos = items.indices.filter { thumbnails[items[$0].id] != nil }
+        if photos.count >= limit {
+            return (0..<limit).map { $0 * (photos.count - 1) / max(1, limit - 1) }.map { photos[$0] }
+        }
+        let others = items.indices.filter { thumbnails[items[$0].id] == nil }
+        return (photos + others.prefix(limit - photos.count)).sorted()
+    }
+
+    // One wall for the whole film. Distribute spare cells across rows to avoid a lone tile.
+    static func galleryTile(_ index: Int, count: Int) -> CGRect {
+        let columns = count <= 8 ? 2 : count <= 15 ? 3 : 4
+        let rows = (count + columns - 1) / columns
+        let base = count / rows
+        let extra = count % rows
+        let split = (base + 1) * extra
+        let row = index < split ? index / (base + 1) : extra + (index - split) / base
+        let onRow = base + (row < extra ? 1 : 0)
+        let column = index - row * base - min(row, extra)
+        let width = 708 / CGFloat(onRow)
+        let height = 1068 / CGFloat(rows)
+        return CGRect(x: 10 + CGFloat(column) * width, y: 10 + CGFloat(rows - row - 1) * height,
+                      width: width - 8, height: height - 8)
+    }
+
     // Small, local-only samples of the actual layouts. Never fetch a movie or
     // start a network download just because the user scrolled through styles.
     static func posters(_ film: Recap) async -> [Recap.Style: UIImage] {
         guard !film.items.isEmpty else { return [:] }
         var shots = [Int: UIImage]()
-        for item in film.items.prefix(5) {
+        for item in film.items.prefix(Recap.limit) {
             if Task.isCancelled { return [:] }
             if let asset = MemoryLibrary.asset(item.memoryID) {
                 shots[item.id] = await MemoryLibrary.image(asset, size: 360, network: false)
             }
         }
-        let sample = Array(film.items.prefix(5))
+        let sample = Array(film.items.prefix(Recap.limit))
         let primary = sample.first { shots[$0.id] != nil } ?? sample[0]
         let ctx = CIContext(options: [.cacheIntermediates: false])
         var posters = [Recap.Style: UIImage]()
@@ -353,7 +396,7 @@ enum RecapMovie {
                     let small = art.composited(over: scene).transformed(by: CGAffineTransform(scaleX: 0.35, y: 0.35))
                     return ctx.createCGImage(small, from: small.extent).map { UIImage(cgImage: $0) }
                 }
-                let pages = RecapPages(style: style, items: sample, thumbnails: shots, titles: film.titles, dates: film.range)
+                let pages = RecapPages(style: style, items: style == .gallery ? sample : Array(sample.prefix(5)), thumbnails: shots, titles: film.titles, dates: film.range)
                 guard let c = CGContext(data: nil, width: 252, height: 448, bitsPerComponent: 8, bytesPerRow: 0,
                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
                 else { return nil }
@@ -435,7 +478,8 @@ private struct RecapPages {
         let t = min(1, max(0, f))
         return t * t * t * (10 + t * (-15 + t * 6))
     }
-    func draw(into pixel: CVPixelBuffer, scene j: Int, t: CGFloat, media: UIImage?) -> Bool {
+    func draw(into pixel: CVPixelBuffer, scene j: Int, t: CGFloat, media: UIImage?,
+              calendarFrame: inout CGImage?) -> Bool {
         guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
         guard
@@ -445,11 +489,20 @@ private struct RecapPages {
                 bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
         else { return false }
         c.scaleBy(x: 1.5, y: 1.5)
-        paint(c, scene: j, t: t, media: media)
+        paint(c, scene: j, t: t, media: media, previous: calendarFrame)
+        if style == .calendar {
+            // Preserve the outgoing crop and the actual last video frame across the page turn.
+            if t == 1 {
+                calendarFrame = c.makeImage()
+                guard calendarFrame != nil else { return false }
+            } else if t >= 0.24 {
+                calendarFrame = nil
+            }
+        }
         return true
     }
 
-    func paint(_ c: CGContext, scene j: Int, t: CGFloat, media: UIImage?) {
+    func paint(_ c: CGContext, scene j: Int, t: CGFloat, media: UIImage?, previous: CGImage? = nil) {
         UIGraphicsPushContext(c)
         defer { UIGraphicsPopContext() }
         let italic = "Baskerville-Italic"
@@ -582,15 +635,14 @@ private struct RecapPages {
         }
         // The closing shot brings together every page, including the first
         // entries of long films. Only thumbnails are needed at this scale.
-        if j == end, items.count > 5, style != .calendar {
-            let book = style == .scrapbook
-            fill(box, book ? paper : cream)
+        if j == end, items.count > 5, style == .scrapbook {
+            fill(box, paper)
             let columns = items.count <= 9 ? 3 : 4
             let rows = (items.count + columns - 1) / columns
             let step = 656 / D(columns)
             let height = min(step * 1.28, 870 / D(rows))
-            let side = step - (book ? 22 : 6)
-            label("Wishes", 360, 1156, 78, book ? hand : italic, ink)
+            let side = step - 22
+            label("Wishes", 360, 1156, 78, hand, ink)
             for n in items.indices {
                 let row = n / columns
                 let onRow = min(columns, items.count - row * columns)
@@ -600,27 +652,23 @@ private struct RecapPages {
                 c.saveGState()
                 c.setAlpha(reveal)
                 c.translateBy(x: x, y: y - (1 - reveal) * 48)
-                let h = height - (book ? 24 : 6)
+                let h = height - 24
                 let cell = CGRect(x: -side / 2, y: -h / 2, width: side, height: h)
-                if book {
-                    c.rotate(by: sin(D(n) * 5.2 + 1) * 0.07)
-                    c.saveGState()
-                    shadow()
-                    fill(cell.insetBy(dx: -5, dy: -5), .white)
-                    c.restoreGState()
-                }
+                c.rotate(by: sin(D(n) * 5.2 + 1) * 0.07)
+                c.saveGState()
+                shadow()
+                fill(cell.insetBy(dx: -5, dy: -5), .white)
+                c.restoreGState()
                 photo(n, cell)
-                if book {
-                    let tape = [blue, orange, ink][n % 3].withAlphaComponent(0.66)
-                    fill(CGRect(x: -24, y: h / 2 - 5, width: 48, height: 15), tape)
-                }
+                let tape = [blue, orange, ink][n % 3].withAlphaComponent(0.66)
+                fill(CGRect(x: -24, y: h / 2 - 5, width: 48, height: 15), tape)
                 c.restoreGState()
             }
             label("叶えたこと   /   \(items.count) 件", 360, 149, 27, jp, ink, 2)
             label(dates, 360, 103, 19, mono, ink, 1)
             return
         }
-        let spread = Recap.spread(for: current, count: items.count)
+        let spread = style == .gallery ? items.indices : Recap.spread(for: current, count: items.count)
         let start = spread.lowerBound
         let count = spread.count
         let i = current - start
@@ -750,11 +798,16 @@ private struct RecapPages {
             func page(_ n: Int) {
                 fill(box, paper)
                 if n == 0 || n == end {
-                    let photos = items.indices.filter { thumbnails[items[$0].id] != nil }
-                    let cover = n == 0 ? photos.first : photos.last
-                    photo(
-                        cover ?? (n == 0 ? 0 : items.count - 1), CGRect(x: 0, y: 540, width: 720, height: 740),
-                        1.08 + 0.047 * t)
+                    let picks = RecapMovie.highlights(items, thumbnails: thumbnails, limit: 4)
+                    for (k, index) in picks.enumerated() {
+                        let rows = picks.count > 2 ? 2 : 1
+                        let row = k / 2
+                        let columns = min(2, picks.count - row * 2)
+                        let w = 726 / D(columns), h = 746 / D(rows)
+                        let rect = CGRect(x: D(k % 2) * w, y: 1286 - D(row + 1) * h,
+                                          width: w - 6, height: h - 6)
+                        photo(index, rect, 1.02 + 0.04 * (k.isMultiple(of: 2) ? t : 1 - t))
+                    }
                     let years = items.compactMap { $0.doneAt.map { calendar.component(.year, from: $0) } }
                     let year = years.first == years.last ? String(years.first ?? 0) : "Calendar"
                     label(n == 0 ? year : "Wishes", 360, 385, n == 0 && year.count == 4 ? 156 : 115, italic, ink)
@@ -810,18 +863,18 @@ private struct RecapPages {
             let sameMonth = (2..<end).contains(j) && items[j-2].doneAt.flatMap { previous in
                 items[j-1].doneAt.map { calendar.isDate(previous, equalTo: $0, toGranularity: .month) }
             } == true
-            if sameMonth && t < 0.18 {
+            if let previous, sameMonth && t < 0.18 {
                 c.saveGState()
                 c.clip(to: CGRect(x: 0, y: 673, width: 720, height: 607))
                 c.setAlpha(1 - ease(t / 0.18))
-                photo(j - 2, CGRect(x: 0, y: 673, width: 720, height: 607), 1.077)
+                c.draw(previous, in: box)
                 c.restoreGState()
-            } else if !sameMonth && j > 0 && t < 0.24 {
+            } else if let previous, !sameMonth && j > 0 && t < 0.24 {
                 let p = ease(t / 0.24)
                 let y = 1280 * p
                 c.saveGState()
                 c.clip(to: CGRect(x: 0, y: y, width: 720, height: 1280 - y))
-                page(j - 1)
+                c.draw(previous, in: box)
                 c.restoreGState()
                 c.saveGState()
                 shadow()
@@ -843,6 +896,7 @@ private struct RecapPages {
             // Follow a continuous path through adjacent tiles, leaving the top left for type.
             let cells = [(1, 2), (1, 1), (0, 1), (0, 0), (1, 0)]
             func tile(_ k: Int) -> CGRect {
+                if count > 5 { return RecapMovie.galleryTile(k, count: count) }
                 if count == 1 { return CGRect(x: 10, y: 10, width: 700, height: 838) }
                 if count == 2 { return CGRect(x: 10 + k * 354, y: 10, width: 346, height: 838) }
                 if count == 3 {
@@ -851,16 +905,23 @@ private struct RecapPages {
                 if count == 4 && k == 3 { return CGRect(x: 10, y: 13, width: 700, height: 412) }
                 return CGRect(x: 10 + 354 * cells[k].0, y: 13 + 421 * cells[k].1, width: 346, height: 412)
             }
-            let x: D = count <= 2 ? 360 : 183
-            let y: D = count == 3 ? 957 : 1061
-            label("W I S H E S", x, y + 98, 13, sans, ink, 2)
-            label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
-            label(j == end ? "\(items.count) 件" : "gallery", x, y - 32, j == end ? 36 : 68, j == end ? jp : italic, ink)
-            label(j == end ? dates : pageRange, x, y - 121, 15, mono, ink, 1)
+            if count > 5 {
+                label(j == end ? "Wishes" : "A little gallery", 360, 1187, 66, italic, ink)
+                label(j == end ? "\(count) 件   /   " + dates : dates, 360, 1120, 18, mono, ink, 2)
+            } else {
+                let x: D = count <= 2 ? 360 : 183
+                let y: D = count == 3 ? 957 : 1061
+                label("W I S H E S", x, y + 98, 13, sans, ink, 2)
+                label(j == end ? "Wishes" : "A little", x, y + 30, 65, italic, ink)
+                label(j == end ? "\(items.count) 件" : "gallery", x, y - 32, j == end ? 36 : 68, j == end ? jp : italic, ink)
+                label(j == end ? dates : pageRange, x, y - 121, 15, mono, ink, 1)
+            }
             let time = D(j) + t
             func drift(_ k: Int) -> D { 1.03 + 0.025 * sin(time * 2 + D(k)) }
-            for k in 0..<count where k != i { photo(start + k, tile(k), drift(k)) }
             let p = j == 0 || j == end ? 0 : ease(t / 0.21) * ease((1 - t) / 0.21)
+            if p < 1 {
+                for k in 0..<count where k != i { photo(k, tile(k), drift(k)) }
+            }
             let r = tile(i)
             let b = CGRect(
                 x: r.minX * (1 - p), y: r.minY * (1 - p), width: r.width + (720 - r.width) * p,

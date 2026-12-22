@@ -11,6 +11,18 @@ struct RecapTests {
         return item
     }
 
+    @Test func galleryFitsEverySelectionOnOneWall() {
+        let wall = CGRect(x: 10, y: 10, width: 700, height: 1060)
+        for count in 6...Recap.limit {
+            let cells = (0..<count).map { RecapMovie.galleryTile($0, count: count) }
+            for (i, cell) in cells.enumerated() {
+                #expect(wall.contains(cell))
+                #expect(cell.width >= 169 && cell.height >= 205)
+                #expect(!cells.prefix(i).contains { $0.intersects(cell) })
+            }
+        }
+    }
+
     @Test func orderRangeAndManual() {
         let all = Recap([wish(2, month: 7), wish(1), wish(4, year: 2025), wish(5, done: false), wish(0)])
         #expect(all.items.map(\.id) == [4, 0, 1, 2])
