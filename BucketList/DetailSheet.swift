@@ -208,7 +208,7 @@ struct DetailSheet: View {
                 } else { saveFailed = true }
             }
         } label: {
-            Text(live.done ? "未達成に戻す" : pendingMemory?.identifier != nil ? "思い出と一緒に達成を記録" : "達成済みにする")
+            Text(live.done ? "未達成に戻す" : "達成済みにする")
                 .font(Theme.Font.display(17, weight: .bold))
                 .foregroundColor(live.done ? Theme.Color.ink0 : .white)
                 .frame(maxWidth: .infinity)

@@ -166,6 +166,11 @@ struct MemoryEditor: View {
         if let edit = draft?.wrappedValue { return edit.identifier }
         return item.memoryID
     }
+    private var pickerLabel: String {
+        if identifier != nil { return "選び直す" }
+        return draft == nil ? "写真・動画を追加" : "写真・動画付きで達成を記録する"
+    }
+
     @State private var requested = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.openURL) private var openURL
@@ -190,7 +195,8 @@ struct MemoryEditor: View {
                 Button {
                     Task { await pick() }
                 } label: {
-                    Label(identifier == nil ? "写真・動画を追加" : "選び直す", systemImage: "photo.badge.plus")
+                    Label(pickerLabel, systemImage: "photo.badge.plus")
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .font(.subheadline.bold()).frame(minHeight: 44)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
