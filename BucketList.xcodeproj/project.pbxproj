@@ -18,6 +18,7 @@
 		B0010009000000000000A001 /* FilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0020009000000000000A001 /* FilterSheet.swift */; };
 		B001000A000000000000A001 /* ReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B002000A000000000000A001 /* ReportView.swift */; };
 		AF1000000000000000000002 /* RecapMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000002 /* RecapMovie.swift */; };
+		AF1000000000000000000009 /* RecapSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000009 /* RecapSelection.swift */; };
 		AF1000000000000000000001 /* Recap.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000001 /* Recap.swift */; };
 		AF1000000000000000000000 /* Memory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2000000000000000000000 /* Memory.swift */; };
 		B001000B000000000000A001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B002000B000000000000A001 /* SettingsView.swift */; };
@@ -128,6 +129,7 @@
 		B0020009000000000000A001 /* FilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSheet.swift; sourceTree = "<group>"; };
 		B002000A000000000000A001 /* ReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportView.swift; sourceTree = "<group>"; };
 		AF2000000000000000000002 /* RecapMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapMovie.swift; sourceTree = "<group>"; };
+		AF2000000000000000000009 /* RecapSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapSelection.swift; sourceTree = "<group>"; };
 		AF2000000000000000000001 /* Recap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recap.swift; sourceTree = "<group>"; };
 		AF2000000000000000000000 /* Memory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Memory.swift; sourceTree = "<group>"; };
 		B002000B000000000000A001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 				B0020009000000000000A001 /* FilterSheet.swift */,
 				B002000A000000000000A001 /* ReportView.swift */,
 				AF2000000000000000000002 /* RecapMovie.swift */,
+				AF2000000000000000000009 /* RecapSelection.swift */,
 				AF2000000000000000000001 /* Recap.swift */,
 				AF2000000000000000000000 /* Memory.swift */,
 				B002000B000000000000A001 /* SettingsView.swift */,
@@ -522,6 +525,7 @@
 				B0010009000000000000A001 /* FilterSheet.swift in Sources */,
 				B001000A000000000000A001 /* ReportView.swift in Sources */,
 				AF1000000000000000000002 /* RecapMovie.swift in Sources */,
+				AF1000000000000000000009 /* RecapSelection.swift in Sources */,
 				AF1000000000000000000001 /* Recap.swift in Sources */,
 				AF1000000000000000000000 /* Memory.swift in Sources */,
 				B001000B000000000000A001 /* SettingsView.swift in Sources */,
@@ -738,7 +742,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -779,7 +783,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = BucketList/BucketList.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_ASSET_PATHS = "\"BucketList/Preview Content\"";
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				ENABLE_PREVIEWS = YES;
@@ -818,7 +822,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -847,7 +851,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -876,7 +880,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -901,7 +905,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = WidgetExtension/WidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WidgetExtension/Info.plist;
@@ -926,7 +930,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -945,7 +949,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = JD7L34U2WS;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

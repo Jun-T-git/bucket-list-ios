@@ -1,4 +1,5 @@
 import Testing
+import UIKit
 import AVFoundation
 @testable import Wishes
 
@@ -45,7 +46,7 @@ struct RecapTests {
     }
 
     @Test func periodIsIndependentOfPickedDetails() throws {
-        let all = Recap((1...50).map { wish($0, media: $0 <= 5 ? "photo" : nil) } + [
+        let all = Recap((1...50).map { wish($0, media: $0 <= 5 ? "photo-\($0)" : nil) } + [
             wish(51, month: 5, media: "outside"), wish(52, done: false), wish(53, month: 7)])
         var draft = RecapDraft()
         let day = Clock.calendar.startOfDay(for: try #require(wish(1).doneAt))
@@ -99,8 +100,92 @@ struct RecapTests {
         #expect(Recap([wish(0)]).range == "2026.06")
     }
 
+    @Test func automaticBalancesMonthsAndHonorsManualChoices() {
+        let burst = (1...30).map { wish($0, month: 1, media: "day-\($0)") }
+        let other = (2...12).map { wish(30+$0, month: $0, media: "month-\($0)") }
+        let all = Recap(burst + other)
+        let picks = all.picks(.auto)
+        #expect(picks.count == 10)
+        #expect(picks.filter { $0.id <= 30 }.count == 1)
+        #expect(picks.last?.id == 42)
+        #expect(picks == Recap(Array(all.items.reversed())).picks(.auto))
+        #expect(picks == picks.sorted { $0.id < $1.id })
+        #expect(all.picks(.manual, manual: [1, 2, 3]).map(\.id) == [1, 2, 3])
+        #expect(Recap.Mode.allCases.map(\.rawValue) == ["おまかせ", "写真・動画のみ", "自分で選ぶ"])
+    }
+
+    @Test func longAwaitedWishCanBeatAnExtraPhoto() {
+        var list = (1...14).map { wish($0, media: "p-\($0)") }
+        for i in list.indices { list[i].priority = .someday }
+        var goal = wish(99, month: 9)
+        goal.savedAt = "2022·06·01"
+        let all = Recap(list + [goal])
+        #expect(all.picks(.auto).contains(goal))
+        #expect(!all.picks(.media).contains(goal))
+        var draft = RecapDraft()
+        draft.titles = false
+        #expect(!draft.candidates(in: all).contains(goal))
+        #expect(!draft.film(from: all, automatic: [goal]).items.contains(goal))
+    }
+
+    @Test func importantAndOlderWishesWinWithoutPhotos() {
+        var items = (0..<30).map { wish($0) }
+        for i in items.indices { items[i].priority = .maybe }
+        items[28].priority = .top
+        items[29].savedAt = "2025·01·01"
+        let chosen = Recap(items).picks(.auto).map(\.id)
+        #expect(chosen.contains(28))
+        #expect(chosen.contains(29))
+        #expect(chosen.count == 10)
+    }
+
+    @Test func imageEvidenceAndRhythmAffectSelection() throws {
+        func sample(_ gray: CGFloat, detail: Bool) throws -> RecapSelection.Picture {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+                UIColor(white: gray, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+                if detail {
+                    UIColor.darkGray.setFill()
+                    for x in stride(from: 0, to: 32, by: 4) { ctx.fill(CGRect(x: x, y: 0, width: 2, height: 32)) }
+                }
+            }
+            return try #require(RecapSelection.Picture(image))
+        }
+        let photo = try sample(0.8, detail: true)
+        let similar = try sample(0.81, detail: true)
+        let black = try sample(0, detail: false)
+        #expect(photo.quality > black.quality)
+        #expect(photo.resembles(similar))
+        #expect(!photo.resembles(black))
+        let all = Recap((0...14).map { wish($0, media: "m\($0)") })
+        let media: [String: RecapSelection.Media] = [
+            "m0": .init(picture: black), "m1": .init(missing: true), "m11": .init(picture: photo),
+            "m12": .init(favorite: true, picture: similar), "m13": .init(video: true), "m14": .init(video: true)
+        ]
+        let ids = RecapSelection.rank(all.items.map(RecapSelection.Candidate.init), media: media).map(\.id)
+        #expect(!ids.contains(0) && !ids.contains(1))
+        #expect(ids.contains(12) && !ids.contains(11))
+        #expect(ids.contains(13))
+        #expect(!ids.contains(14))
+    }
+
+    @Test func repeatedAssetsStayAvailableOutsideAutomaticMode() {
+        let all = Recap((1...12).map { wish($0, media: "same") })
+        #expect(all.picks(.auto).count == 1)
+        #expect(all.picks(.media).count == 12)
+        #expect(all.picks(.manual, manual: [1, 7]).count == 2)
+    }
+
+    @Test func largeSelectionHasBoundedLocalWork() {
+        var list = (0..<500).map { wish($0, media: "photo-\($0)") }
+        list[487].savedAt = "2021·03·02"
+        let ids = RecapSelection.shortlist(list.map(RecapSelection.Candidate.init))
+        #expect(ids.count == 64 && Set(ids).count == 64)
+        #expect(ids.contains("photo-0") && ids.contains("photo-499") && ids.contains("photo-487"))
+    }
+
     @Test func selection() {
-        let all = Recap((0...60).map { wish($0, media: $0 % 2 == 0 ? "photo" : nil) })
+        let all = Recap((0...60).map { wish($0, media: $0 % 2 == 0 ? "photo-\($0)" : nil) })
         #expect(all.picks(.auto).count == 10)
         let mixed = Recap([wish(1), wish(2, media: "photo"), wish(3)])
         #expect(mixed.picks(.auto).count == 3)

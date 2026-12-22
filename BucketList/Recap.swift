@@ -27,7 +27,7 @@ struct Recap: Equatable {
             }
         }
     }
-    enum Mode: String, CaseIterable { case auto = "おすすめ", media = "写真・動画のみ", manual = "手動" }
+    enum Mode: String, CaseIterable { case auto = "おまかせ", media = "写真・動画のみ", manual = "自分で選ぶ" }
     static let limit = 20
     let items: [BucketItem]
     var style: Style = .album
@@ -101,12 +101,7 @@ struct Recap: Equatable {
             return (0..<count).map { pool[$0 * (pool.count - 1) / max(1, count - 1)] }
         }
         if mode == .media { return sample(withMedia, upTo: Self.limit) }
-        if withMedia.isEmpty { return sample(items, upTo: 10) }
-        // Give sparse albums some context without burying the photographs.
-        let shots = sample(withMedia, upTo: 10)
-        let words = sample(items.filter { $0.memoryID == nil }, upTo: min(2, 10 - shots.count))
-        let ids = Set((shots + words).map(\.id))
-        return items.filter { ids.contains($0.id) }
+        return RecapSelection.rank(items.map(RecapSelection.Candidate.init), media: [:])
     }
 }
 
@@ -131,10 +126,23 @@ struct RecapDraft: Equatable {
         })
     }
 
-    func film(from library: Recap) -> Recap {
+    func candidates(in library: Recap) -> [BucketItem] {
+        guard mode == .auto else { return [] }
+        let items = eligible(library).items
+        return titles ? items : items.filter { $0.memoryID != nil }
+    }
+
+    func film(from library: Recap, automatic: [BucketItem]? = nil) -> Recap {
         let all = eligible(library)
         let source = titles ? all : Recap(all.items.filter { $0.memoryID != nil })
-        var film = Recap(source.picks(mode, manual: manual))
+        let selected: [BucketItem]
+        if mode == .auto, let automatic {
+            let ids = Set(automatic.map(\.id))
+            selected = source.items.filter { ids.contains($0.id) }
+        } else {
+            selected = source.picks(mode, manual: manual)
+        }
+        var film = Recap(selected)
         film.periodTotal = all.items.count
         film.showsTotal = showsTotal
         if let period {
@@ -156,6 +164,26 @@ struct RecapDraft: Equatable {
     @Published private(set) var result: RecapMovie.Result?
     @Published private(set) var progress = 0.0
     @Published private(set) var error: String?
+    // Keep a single finished selection so edits to the score or style never reshuffle it.
+    @Published private var selection: (input: [BucketItem], output: [BucketItem])?
+
+    func pending(_ input: [BucketItem]) -> Bool {
+        !input.isEmpty && selection?.input != input
+    }
+
+    func selected(_ input: [BucketItem]) -> [BucketItem] {
+        guard !input.isEmpty, selection?.input == input else { return [] }
+        return selection?.output ?? []
+    }
+
+    func select(_ input: [BucketItem]) async {
+        guard pending(input) else { return }
+        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        let output = await RecapSelection.choose(input)
+        guard !Task.isCancelled else { return }
+        selection = (input, output)
+    }
+
     private var current: Recap?
     private var job: Task<Void, Never>?
     private var token = UUID()
@@ -228,7 +256,9 @@ struct RecapCard: View {
 
     var body: some View {
         let all = Recap(store.items)
-        let film = engine.draft.film(from: all)
+        let input = engine.draft.candidates(in: all)
+        let pending = engine.pending(input)
+        let film = engine.draft.film(from: all, automatic: engine.selected(input))
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("振り返りムービー", systemImage: "film").font(.subheadline.bold())
@@ -245,7 +275,9 @@ struct RecapCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("叶えたこと").font(.system(.title, design: .serif, weight: .bold))
-                        if film.items.isEmpty {
+                        if pending {
+                            Text("思い出を選んでいます…").font(.subheadline)
+                        } else if film.items.isEmpty {
                             Text(all.items.isEmpty ? "最初の達成から、ここに思い出が残ります。" : "編集から思い出を選んでください。").font(.subheadline)
                         } else {
                             Text(film.range).font(.subheadline.monospacedDigit())
@@ -278,6 +310,7 @@ struct RecapCard: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 24))
+        .task(id: edit ? [] : input) { if !edit { await engine.select(input) } }
         .onChange(of: film) { _, new in if !edit { engine.prepare(new) } }
         .onDisappear { if !show && !edit { engine.reset() } }
         .onAppear { if !show && !edit { engine.prepare(film) } }
@@ -290,7 +323,7 @@ struct RecapCard: View {
         }) {
             MoviePreview(film: film, engine: engine) { editAfterPlayback = true }
         }
-        .sheet(isPresented: $edit, onDismiss: { engine.prepare(engine.draft.film(from: Recap(store.items))) }) {
+        .sheet(isPresented: $edit, onDismiss: { engine.prepare(film) }) {
             RecapStudio(engine: engine, draft: $engine.draft)
         }
     }
@@ -427,9 +460,6 @@ private struct RecapStudio: View {
         } footer: {
             if film.periodTotal == 0 {
                 Text("この期間に達成したWishはありません。日付を変更してください。")
-            } else {
-                Text(draft.showsTotal ? "期間中の達成件数と、動画に入った件数を分けて表示します。" :
-                     "動画にはピックアップした件数だけを表示します。")
             }
         }
     }
@@ -437,7 +467,9 @@ private struct RecapStudio: View {
     var body: some View {
         let all = Recap(store.items)
         let eligible = draft.eligible(all)
-        let film = draft.film(from: all)
+        let input = draft.candidates(in: all)
+        let pending = engine.pending(input)
+        let film = draft.film(from: all, automatic: engine.selected(input))
         let selected = Set(film.items.map(\.id))
         NavigationStack {
             List {
@@ -451,16 +483,15 @@ private struct RecapStudio: View {
                         if new == .manual && old != .manual && !draft.hasManual {
                             var prior = draft
                             prior.mode = old
-                            draft.manual = Set(prior.film(from: all).items.map(\.id))
+                            let previous = prior.candidates(in: all)
+                            let automatic = engine.pending(previous) ? nil : engine.selected(previous)
+                            draft.manual = Set(prior.film(from: all, automatic: automatic).items.map(\.id))
                             draft.hasManual = true
                         }
                     }
                     if draft.mode == .manual {
-                        HStack {
-                            Text("\(selected.count) / \(Recap.limit)件").monospacedDigit().foregroundStyle(.secondary)
-                            Spacer()
-                            Button("選択を解除") { draft.manual.removeAll() }.disabled(draft.manual.isEmpty)
-                        }.font(.subheadline)
+                        Button("選択を解除") { draft.manual.removeAll() }
+                            .font(.subheadline).disabled(draft.manual.isEmpty)
                     }
                     if selected.count == Recap.limit {
                         Text("入れ替えるには、先にチェックを外してください。").font(.caption)
@@ -470,10 +501,16 @@ private struct RecapStudio: View {
                             row(item, selected: selected)
                         }
                     }
+                    .disabled(pending)
                 } header: {
-                    Text("動画にピックアップ  ·  \(selected.count)件").textCase(nil)
-                } footer: {
-                    Text("おすすめは最大10件、手動と写真・動画のみは最大20件です。チェックを変えると手動に切り替わります。")
+                    HStack {
+                        Text("動画にピックアップ")
+                        Spacer()
+                        if pending { ProgressView().controlSize(.small) }
+                        else {
+                            Text("\(selected.count) / \(draft.mode == .auto ? 10 : Recap.limit)件").monospacedDigit()
+                        }
+                    }.textCase(nil)
                 }
                 Section {
                     stylePicker.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -489,9 +526,6 @@ private struct RecapStudio: View {
                 Section {
                     soundtrack()
                     Toggle(isOn: $draft.titles) { Label("Wish名を表示", systemImage: "textformat") }
-                } footer: {
-                    Text(draft.titles ? "写真のない思い出はWish名で表示します。動画の元の音声は入りません。" :
-                        "名前が映らないよう、写真・動画のある思い出だけを使います。動画の元の音声は入りません。")
                 }
             }
             .listSectionSpacing(16)
@@ -501,7 +535,7 @@ private struct RecapStudio: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("リセット") { confirmReset = true }.disabled(draft == RecapDraft())
                         .confirmationDialog("編集内容をリセットしますか？", isPresented: $confirmReset, titleVisibility: .visible) {
-                            Button("おすすめに戻す", role: .destructive) { draft = RecapDraft() }
+                            Button("おまかせに戻す", role: .destructive) { draft = RecapDraft() }
                             Button("キャンセル", role: .cancel) {}
                         } message: { Text("Wishと写真・動画はそのまま残ります。") }
                 }
@@ -512,7 +546,7 @@ private struct RecapStudio: View {
                     stopMusic()
                     playing = true
                 } label: {
-                    Label(eligible.items.isEmpty ? "期間を変更してください" : film.items.isEmpty ? (draft.mode == .media || !draft.titles ? "写真・動画を追加してください" : "思い出を選んでください") :
+                    Label(pending ? "思い出を選んでいます…" : eligible.items.isEmpty ? "期間を変更してください" : film.items.isEmpty ? (draft.mode == .media || !draft.titles ? "写真・動画を追加してください" : "思い出を選んでください") :
                             "\(film.items.count)件を再生  ·  \(film.durationText)", systemImage: "play.fill")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(film.items.isEmpty)
@@ -522,6 +556,7 @@ private struct RecapStudio: View {
             .fullScreenCover(isPresented: $playing) { MoviePreview(film: film, engine: engine) }
         }
         .tint(Theme.Color.green700)
+        .task(id: input) { await engine.select(input) }
         .task(id: film.posterKey) {
             posters = [:]
             let images = await RecapMovie.posters(film)
