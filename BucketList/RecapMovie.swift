@@ -197,6 +197,9 @@ enum RecapMovie {
                             let line = CGRect(x: 49, y: 1280 - 1280 * t, width: 3, height: 1280 * t)
                             scene = CIImage(color: CIColor(red: 0.19, green: 0.43, blue: 0.33)).cropped(to: line).composited(over: scene)
                         }
+                        if index == total - 1, t > 0.34, let mark = signature(t) {
+                            scene = mark.composited(over: scene)
+                        }
                         var output = scene.transformed(by: CGAffineTransform(scaleX: 1.5, y: 1.5))
                         if film.style == .path && frame < 17, let previous {
                             let x = CGFloat(frame) / 17
@@ -238,6 +241,39 @@ enum RecapMovie {
         let width: CGFloat = style == .path ? 598 : 674
         let height = min(814, max(style == .album ? 630 : 554, width / ratio))
         return CGRect(x: style == .path ? 88 : 23, y: 680 - height / 2, width: width, height: height)
+    }
+
+    // A small signature in the lower margin of the album and timeline end cards.
+    private static func signature(_ t: CGFloat) -> CIImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120), format: format).image { renderer in
+            let c = renderer.cgContext
+            c.scaleBy(x: 120.0 / 168, y: 120.0 / 168)
+            let sweep = min(1, (t - 0.34) / 0.13)
+            c.saveGState()
+            c.translateBy(x: 9, y: 95)
+            c.rotate(by: -.pi / 60)
+            c.scaleBy(x: 1 - pow(1 - sweep, 2), y: 1)
+            c.setFillColor(UIColor(red: 1, green: 220/255, blue: 110/255, alpha: 0.86).cgColor)
+            c.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 150, height: 46),
+                             cornerWidth: 23, cornerHeight: 23, transform: nil))
+            c.fillPath()
+            c.restoreGState()
+            if t > 0.42 {
+                let u = min(1, (t - 0.42) / 0.2)
+                c.translateBy(x: 14, y: 0)
+                c.addPath(CheckShape.stroke(progress: u * (2 - u)))
+                c.setLineCap(.round)
+                c.setLineJoin(.round)
+                c.setLineWidth(22)
+                c.setStrokeColor(UIColor(red: 25/255, green: 90/255, blue: 55/255, alpha: 1).cgColor)
+                c.strokePath()
+            }
+        }
+        guard let cg = image.cgImage else { return nil }
+        return CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: 2.0/3, y: 2.0/3))
+            .transformed(by: CGAffineTransform(translationX: 320, y: 196))
     }
 
     private static func backdrop(_ style: Recap.Style) -> CIImage {

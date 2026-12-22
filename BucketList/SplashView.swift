@@ -148,7 +148,12 @@ struct SplashView: View {
 // A two-segment checkmark with the long, lifted upstroke from the app icon.
 // Coordinates are normalized to the layout rect so trim() draws it in order
 // (left tip → valley → top-right).
-private struct CheckShape: Shape {
+struct CheckShape: Shape {
+    static func stroke(progress: CGFloat) -> CGPath {
+        CheckShape().path(in: CGRect(x: 0, y: 0, width: 140, height: 158))
+            .trimmedPath(from: 0, to: progress).cgPath
+    }
+
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let w = rect.width, h = rect.height
