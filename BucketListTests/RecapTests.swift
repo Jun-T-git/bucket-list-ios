@@ -592,4 +592,48 @@ struct RecapTests {
             #expect(await cache.lookup("key", song: .silent) == nil)
         }
     }
+
+    @Test func annualMovieMatchesOnlyThisYearsCompletedWishes() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: year, month: month, day: day)))
+        }
+        let items = [wish(1, month: 1), wish(2, month: 12), wish(3, year: 2025),
+                     wish(4, done: false), wish(5, year: 2027)]
+        #expect(Recap.yearEndItems(items, today: try date(2026, 12, 14)).isEmpty)
+        #expect(Recap.yearEndItems(items, today: try date(2027, 1, 1)).isEmpty)
+        var draft = RecapDraft()
+        draft.period = try #require(Recap.yearPeriod(2026))
+        let film = draft.film(from: Recap(items))
+        #expect(film.periodTotal == 2)
+        #expect(film.range == "2026.01 – 2026.12")
+        for day in [15, 31] {
+            let results = Recap.yearEndItems(items, today: try date(2026, 12, day))
+            #expect(results.map(\.id) == [1, 2])
+            #expect(results == film.items)
+        }
+    }
+
+    @Test func achievementMemoryIsCommittedOnlyWithTheDate() throws {
+        var item = wish(1, done: false)
+        let date = try #require(item.doneAt)
+        let draft = AchievementMemory(identifier: "asset-1")
+        #expect(item.memoryID == nil)
+        item.done = true
+        item.recordAchievement(date, day: 1, memory: draft)
+        let restored = try JSONDecoder().decode(BucketItem.self, from: JSONEncoder().encode(item))
+        #expect(restored.memoryID == "asset-1" && restored.calendarDay == 1)
+        item.recordAchievement(date, day: nil)
+        #expect(item.memoryID == "asset-1")
+        item.recordAchievement(date, day: nil, memory: AchievementMemory(identifier: nil))
+        #expect(item.memoryID == nil)
+    }
+
+    @Test func movieCoverUsesDistinctSelectedPhotosOrTitleCards() {
+        let items = [wish(1), wish(2, media: "a"), wish(3, media: "a"), wish(4, media: "b"),
+                     wish(5, media: "c"), wish(6, media: "d")]
+        #expect(Recap.prints(items).map(\.id) == [2, 5, 6])
+        #expect(Recap.prints([items[0]]).map(\.id) == [1])
+        #expect(Recap.prints([]).isEmpty)
+    }
 }

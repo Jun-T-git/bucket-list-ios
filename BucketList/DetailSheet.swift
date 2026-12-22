@@ -15,6 +15,8 @@ struct DetailSheet: View {
     // picker edits the stored `doneAt` directly instead of this draft.
     @State private var pendingDate = Clock.today
     @State private var pendingDay: Int?
+    @State private var pendingMemory: AchievementMemory?
+    @State private var saveFailed = false
     @State private var measuredView = false
 
     var body: some View {
@@ -26,6 +28,11 @@ struct DetailSheet: View {
                     if live.done { MemoryEditor(item: live) }
                     SectionLabel(text: "達成日")
                     achievementDate
+                    if !live.done {
+                        MemoryEditor(item: live, draft: $pendingMemory)
+                            .padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(Theme.Color.green50, in: RoundedRectangle(cornerRadius: 14))
+                    }
                     SectionLabel(text: "優先度")
                     PriorityPill(priority: item.priority, size: .md)
                     SectionLabel(text: "シーズン")
@@ -44,13 +51,15 @@ struct DetailSheet: View {
             footer
         }
         .background(Theme.Color.pageBackground)
+        .alert("達成を保存できませんでした", isPresented: $saveFailed) {
+            Button("閉じる", role: .cancel) {}
+        } message: { Text("記録と空き容量を確認して、もう一度お試しください。") }
         .onAppear {
+            guard !measuredView else { return }
+            measuredView = true
             pendingDate = live.doneAt ?? Clock.today
             pendingDay = live.calendarDay
-            if !measuredView && store.items.contains(where: { $0.id == item.id }) {
-                measuredView = true
-                Analytics.itemViewed()
-            }
+            if store.items.contains(where: { $0.id == item.id }) { Analytics.itemViewed() }
         }
     }
 
@@ -185,16 +194,20 @@ struct DetailSheet: View {
     private var footer: some View {
         Button {
             if live.done {
-                store.toggle(id: item.id)   // un-achieve; keeps the stored date
+                pendingDate = live.doneAt ?? Clock.today
+                pendingDay = live.calendarDay
+                pendingMemory = nil
+                store.toggle(id: item.id)
             } else {
                 // Achieve with the year-month the user picked above, then close so
                 // the celebration toast and the list's check-off animation aren't
                 // hidden behind the sheet.
-                store.markDone(id: item.id, date: pendingDate, day: pendingDay)
-                onClose()
+                if store.markDone(id: item.id, date: pendingDate, day: pendingDay, memory: pendingMemory) {
+                    onClose()
+                } else { saveFailed = true }
             }
         } label: {
-            Text(live.done ? "未達成に戻す" : "達成済みにする")
+            Text(live.done ? "未達成に戻す" : pendingMemory?.identifier != nil ? "思い出と一緒に達成を記録" : "達成済みにする")
                 .font(Theme.Font.display(17, weight: .bold))
                 .foregroundColor(live.done ? Theme.Color.ink0 : .white)
                 .frame(maxWidth: .infinity)

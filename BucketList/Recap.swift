@@ -55,6 +55,32 @@ struct Recap: Equatable {
         return "叶えたWish  \(periodTotal)件"
     }
 
+    static func yearPeriod(_ year: Int) -> ClosedRange<Date>? {
+        let cal = Calendar(identifier: .gregorian)
+        guard let start = cal.date(from: DateComponents(year: year, month: 1, day: 1)),
+              let end = cal.date(from: DateComponents(year: year, month: 12, day: 1)) else { return nil }
+        return start...end
+    }
+
+    static func yearEndItems(_ source: [BucketItem], today: Date) -> [BucketItem] {
+        let cal = Calendar(identifier: .gregorian)
+        guard cal.component(.month, from: today) == 12, cal.component(.day, from: today) >= 15 else { return [] }
+        return source.filter { item in
+            item.done && item.doneAt.map { cal.isDate($0, equalTo: today, toGranularity: .year) } == true
+        }
+    }
+
+    static func prints(_ items: [BucketItem]) -> [BucketItem] {
+        var seen = Set<String>()
+        let photos = items.filter { item in
+            guard let id = item.memoryID else { return false }
+            return seen.insert(id).inserted
+        }
+        if photos.count > 3 { return [photos[0], photos[photos.count / 2], photos[photos.count - 1]] }
+        if !photos.isEmpty { return photos }
+        return Array(items.prefix(3))
+    }
+
     static func monthStart(_ date: Date) -> Date {
         Calendar(identifier: .gregorian).dateInterval(of: .month, for: date)?.start ?? date
     }
@@ -303,6 +329,189 @@ struct RecapDraft: Equatable {
     deinit { job?.cancel() }
 }
 
+// Home is a shortcut, not a second automatic render. A separate player keeps
+// the annual film independent of a manually curated report.
+struct YearRecapBanner: View {
+    let year: Int
+    let items: [BucketItem]
+    @EnvironmentObject private var store: AppStore
+    @StateObject private var engine = RecapPlayer()
+    @State private var play = false
+    @State private var edit = false
+    @State private var editNext = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                var draft = RecapDraft()
+                draft.period = Recap.yearPeriod(year)
+                engine.draft = draft
+                play = true
+            } label: {
+                HStack(spacing: 14) {
+                    RecapPrints(items: items, compact: true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("\(String(year))年の振り返りムービー")
+                            .font(.subheadline.bold()).foregroundStyle(Theme.Color.green700)
+                        Label("叶えた\(items.count)件を振り返る", systemImage: "play.fill")
+                            .font(.caption.weight(.medium)).foregroundStyle(Theme.Color.ink1)
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }
+            Button { store.nudgeDismissed = true } label: {
+                Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Theme.Color.ink2)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("振り返りムービーのお知らせを閉じる")
+        }
+        .buttonStyle(.plain).padding(.leading, 14).padding(.vertical, 10)
+        .background(Theme.Color.green50, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 20).padding(.vertical, 6)
+        .fullScreenCover(isPresented: $play, onDismiss: {
+            engine.reset()
+            if editNext { editNext = false; edit = true }
+        }) {
+            AnnualPlayback(engine: engine) { editNext = true }
+        }
+        .sheet(isPresented: $edit, onDismiss: { engine.reset() }) {
+            RecapStudio(engine: engine, draft: $engine.draft)
+        }
+    }
+
+    private struct AnnualPlayback: View {
+        @ObservedObject var engine: RecapPlayer
+        @EnvironmentObject private var store: AppStore
+        let edit: () -> Void
+
+        var body: some View {
+            let library = Recap(store.items)
+            let candidates = engine.draft.candidates(in: library)
+            let film = engine.draft.film(from: library, automatic: engine.selected(candidates))
+            MoviePreview(film: film, engine: engine, edit: edit)
+                .task(id: candidates) { await engine.select(candidates) }
+        }
+    }
+}
+
+private struct RecapPrints: View {
+    let items: [BucketItem]
+    var compact = false
+
+    var body: some View {
+        let picks = Recap.prints(items)
+        let width: CGFloat = compact ? 38 : 70
+        let spread: CGFloat = compact ? 14 : 25
+        ZStack {
+            ForEach(Array(picks.enumerated()), id: \.element.id) { index, item in
+                let position = CGFloat(index) - CGFloat(picks.count - 1) / 2
+                Group {
+                    if let id = item.memoryID {
+                        MemoryThumbnail(id: id, size: compact ? 144 : 300, network: false)
+                    } else {
+                        ZStack {
+                            [Theme.Color.sun100, Theme.Color.peach100, Theme.Color.green100][index % 3]
+                            if compact || index != picks.count / 2 {
+                                Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(Theme.Color.green700)
+                            } else {
+                                Text(item.title).font(.system(size: 11, weight: .semibold, design: .serif))
+                                    .multilineTextAlignment(.center).lineLimit(3).padding(5).foregroundStyle(Theme.Color.ink0)
+                            }
+                        }
+                    }
+                }
+                .frame(width: width, height: width)
+                .padding(compact ? 2 : 4).padding(.bottom, compact ? 4 : 9)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 3))
+                .shadow(color: .black.opacity(0.2), radius: 4, y: 3)
+                .rotationEffect(.degrees(Double(position * 13 + 5)))
+                .offset(x: position * spread, y: position == 0 ? 0 : 3)
+                .zIndex(index == picks.count / 2 ? 1 : 0)
+            }
+        }
+        .frame(width: compact ? 68 : 132, height: compact ? 58 : 112)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct RecapCover: View {
+    let film: Recap
+    let pending: Bool
+    let empty: Bool
+    let retry: Bool
+    let progress: Double?
+    let play: () -> Void
+    let edit: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let available = !film.items.isEmpty
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "film").foregroundStyle(Theme.Color.sun300)
+                Text("振り返りムービー").font(.subheadline.weight(.semibold))
+                Spacer()
+                if !empty {
+                    Button(action: edit) {
+                        Label("編集", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                            .padding(.horizontal, 13).frame(height: 34)
+                            .background(.white.opacity(0.15), in: Capsule())
+                    }.frame(minHeight: 44)
+                }
+            }
+            Button(action: available ? play : edit) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if pending {
+                            Text("思い出を選んでいます…").font(.headline)
+                        } else if !available {
+                            Text(empty ? "叶えたら、ここに一本のムービーが届きます。" : "思い出を選ぶ")
+                                .font(.headline)
+                        } else {
+                            Text(film.range).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
+                            Text(film.coverTitle.isEmpty ? "叶えたこと" : film.coverTitle)
+                                .font(.system(.title2, design: .serif, weight: .bold)).lineLimit(2)
+                            Text(film.periodTotal == film.items.count
+                                 ? "叶えたWish  \(film.items.count)件"
+                                 : "達成 \(film.periodTotal ?? 0)件  ·  選択 \(film.items.count)件")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.88))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if available && !typeSize.isAccessibilitySize {
+                        RecapPrints(items: film.items)
+                    }
+                }
+                .contentShape(Rectangle())
+            }.disabled(empty || pending)
+            if available {
+                Button(action: play) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "play.fill").font(.subheadline)
+                        Text(retry ? "もう一度準備する" : "再生する").font(.subheadline.bold())
+                        Spacer()
+                        if let progress, !retry {
+                            ProgressView(value: progress).tint(Color(red: 0.09, green: 0.34, blue: 0.23)).frame(width: 54)
+                        }
+                        Text(film.durationText).font(.caption.monospacedDigit().bold())
+                    }
+                    .foregroundStyle(Color(red: 0.07, green: 0.27, blue: 0.18))
+                    .padding(.horizontal, 18).frame(minHeight: 46).background(.white, in: Capsule())
+                }
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(.white)
+        .padding(.horizontal, 19).padding(.top, 10).padding(.bottom, 18)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                LinearGradient(colors: [Color(red: 0.09, green: 0.31, blue: 0.23), Color(red: 0.04, green: 0.19, blue: 0.16)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [.yellow.opacity(0.21), .clear], center: .trailing, startRadius: 0, endRadius: 210)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
+    }
+}
+
 struct RecapCard: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var engine: RecapPlayer
@@ -316,57 +525,9 @@ struct RecapCard: View {
         let input = engine.draft.candidates(in: all)
         let pending = engine.pending(input)
         let film = engine.draft.film(from: all, automatic: engine.selected(input))
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("振り返りムービー", systemImage: "film").font(.subheadline.bold())
-                Spacer()
-                if !all.items.isEmpty {
-                    Button { edit = true } label: {
-                        Label("編集", systemImage: "slider.horizontal.3").font(.subheadline.bold())
-                            .padding(.horizontal, 12).padding(.vertical, 9).background(.black.opacity(0.24), in: Capsule())
-                    }
-                }
-            }
-            Spacer(minLength: 42)
-            Button { show = true } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("叶えたこと").font(.system(.title, design: .serif, weight: .bold))
-                        if pending {
-                            Text("思い出を選んでいます…").font(.subheadline)
-                        } else if film.items.isEmpty {
-                            Text(all.items.isEmpty ? "最初の達成から、ここに思い出が残ります。" : "編集から思い出を選んでください。").font(.subheadline)
-                        } else {
-                            Text(film.range).font(.subheadline.monospacedDigit())
-                            Text("達成 \(film.periodTotal ?? 0)件  ·  動画に選択 \(film.items.count)件")
-                                .font(.caption.monospacedDigit())
-                            if engine.error != nil { Text("もう一度準備する").font(.caption) }
-                            else if engine.result == nil {
-                                ProgressView(value: engine.progress).tint(.white).frame(maxWidth: 156)
-                            }
-                        }
-                    }
-                    Spacer()
-                    if !film.items.isEmpty {
-                        VStack(spacing: 6) {
-                            Image(systemName: "play.fill").foregroundStyle(.black).frame(width: 50, height: 50)
-                                .background(.white, in: Circle())
-                            Text(film.durationText).font(.caption.bold().monospacedDigit())
-                        }
-                    }
-                }.contentShape(Rectangle())
-            }.disabled(film.items.isEmpty)
-        }
-        .buttonStyle(.plain).foregroundStyle(.white).padding(20)
-        .background {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.05, green: 0.2, blue: 0.16), .green], startPoint: .bottomLeading, endPoint: .topTrailing)
-                if let id = film.items.last(where: { $0.memoryID != nil })?.memoryID { MemoryThumbnail(id: id, showStatus: false) }
-                else { RadialGradient(colors: [.yellow.opacity(0.5), .mint.opacity(0.3), .clear], center: .topTrailing, startRadius: 10, endRadius: 250) }
-                LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.74)], startPoint: .top, endPoint: .bottom)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 24))
+        RecapCover(film: film, pending: pending, empty: all.items.isEmpty,
+                   retry: engine.error != nil, progress: engine.result == nil ? engine.progress : nil,
+                   play: { show = true }, edit: { edit = true })
         .task(id: edit ? [] : input) { if !edit { await engine.select(input) } }
         .onChange(of: film) { _, new in if !edit { engine.prepare(new) } }
         .onDisappear { if !show && !edit { engine.reset() } }

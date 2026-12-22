@@ -87,6 +87,7 @@ struct MemoryThumbnail: View {
     let id: String
     var showStatus = true
     var size: CGFloat = 960
+    var network = true
     @State private var image: UIImage?
     @State private var missing = false
     @State private var video = false
@@ -104,7 +105,7 @@ struct MemoryThumbnail: View {
             .frame(width: geo.size.width, height: geo.size.height).clipped()
             .overlay {
                 if missing && showStatus {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
+                    Image(systemName: network ? "exclamationmark.triangle" : "photo").foregroundStyle(.white)
                         .accessibilityLabel("読み込めません")
                 }
                 else if video && showStatus { Image(systemName: "video.fill").foregroundStyle(.white).shadow(radius: 3) }
@@ -114,10 +115,11 @@ struct MemoryThumbnail: View {
             guard phase == .active else { return }
             image = nil
             missing = false
+            video = false
             let asset = MemoryLibrary.asset(id)
             video = asset?.mediaType == .video
             if let asset {
-                let photo = await MemoryLibrary.image(asset, size: size)
+                let photo = await MemoryLibrary.image(asset, size: size, network: network)
                 guard !Task.isCancelled else { return }
                 image = photo
             }
@@ -144,9 +146,25 @@ struct MemorySheet: View {
     }
 }
 
+struct AchievementThumbnail: View {
+    let id: String
+
+    var body: some View {
+        MemoryThumbnail(id: id, size: 180, network: false)
+            .frame(width: 50, height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityLabel("達成時の写真・動画")
+    }
+}
+
 struct MemoryEditor: View {
     let item: BucketItem
     var pickOnOpen = false
+    var draft: Binding<AchievementMemory?>?
+    private var identifier: String? {
+        if let edit = draft?.wrappedValue { return edit.identifier }
+        return item.memoryID
+    }
     @State private var requested = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.openURL) private var openURL
@@ -158,26 +176,28 @@ struct MemoryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let id = item.memoryID {
-                MemoryThumbnail(id: id).frame(height: 154).clipShape(RoundedRectangle(cornerRadius: 16))
+            if let id = identifier {
+                MemoryThumbnail(id: id).frame(height: draft == nil ? 154 : 104).clipShape(RoundedRectangle(cornerRadius: 16))
             }
             HStack {
                 Button {
                     Task { await pick() }
                 } label: {
-                    Label(item.memoryID == nil ? "写真・動画を追加" : "選び直す", systemImage: "photo.on.rectangle.angled")
+                    Label(identifier == nil ? "写真・動画を追加" : "選び直す", systemImage: "photo.badge.plus")
                         .font(.subheadline.bold()).frame(minHeight: 40)
                 }
                 Spacer()
-                if item.memoryID != nil {
+                if identifier != nil {
                     Button("外す", role: .destructive) { remove = true }
                         .confirmationDialog("写真アプリの原本は残ります", isPresented: $remove, titleVisibility: .visible) {
                             Button("記録から外す", role: .destructive) { save(nil) }
                         }
                 }
             }
-            Text("写真1枚か動画1本を「写真」から参照します。振り返りには動画の冒頭2.5秒までを使います。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if draft == nil {
+                Text("写真1枚か動画1本を「写真」から参照します。振り返りには動画の冒頭2.5秒までを使います。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if limited {
                 Button("アクセスできる写真を変更") { settings() }.font(.caption)
             }
@@ -219,6 +239,10 @@ struct MemoryEditor: View {
     }
 
     private func save(_ id: String?) {
+        if let draft {
+            draft.wrappedValue = AchievementMemory(identifier: id)
+            return
+        }
         if store.setMemory(id: item.id, identifier: id) { Haptics.success() }
         else { problem = "達成記録と端末の空き容量を確認してください。" }
     }

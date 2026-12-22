@@ -6,6 +6,8 @@ struct HomeView: View {
     let onTap: (BucketItem) -> Void
     let onOpenOptions: () -> Void
 
+    @Environment(\.scenePhase) private var phase
+    @State private var today = Clock.today
     @State private var openSwipeID: Int? = nil
 
     var body: some View {
@@ -17,7 +19,11 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ScreenHeader(title: "リスト")
 
-                if let sug = suggestion() {
+                let annual = store.tweaks.seasonNudge && !store.nudgeDismissed && store.filters.isEmpty
+                    ? Recap.yearEndItems(store.items, today: today) : []
+                if !annual.isEmpty {
+                    YearRecapBanner(year: Calendar(identifier: .gregorian).component(.year, from: today), items: annual)
+                } else if let sug = suggestion() {
                     InlineSuggestionBanner(
                         line: sug.line,
                         picks: sug.picks.prefix(3).map {
@@ -45,7 +51,7 @@ struct HomeView: View {
                     EmptyList(anyFiltered: !store.filters.isEmpty)
                         .padding(.horizontal, 20)
                 } else {
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 10) {
                         ForEach(shown) { it in
                             ListRow(
                                 item: it,
@@ -62,6 +68,8 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onChange(of: phase) { _, next in if next == .active { today = Clock.today } }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = Clock.today }
     }
 
     private func suggestion() -> TimingSuggestion? {
@@ -515,6 +523,9 @@ struct ListRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if item.done, let id = item.memoryID {
+                AchievementThumbnail(id: id)
+            }
         }
         .padding(.leading, 12).padding(.trailing, 16)
         .padding(.vertical, 13)

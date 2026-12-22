@@ -279,19 +279,22 @@ struct ReportView: View {
                                 pendingItem = item
                                 historyOpen = false
                             } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.title)
-                                        .foregroundStyle(Theme.Color.ink0)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if let date = item.doneAt {
-                                        Text(date, format: .dateTime.year().month())
-                                            .font(.subheadline)
-                                            .foregroundStyle(Theme.Color.ink2)
-                                    } else {
-                                        Text("年月の記録なし").font(.subheadline)
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(item.title)
+                                            .foregroundStyle(Theme.Color.ink0)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if let date = item.doneAt {
+                                            Text(date, format: .dateTime.year().month())
+                                                .font(.subheadline)
+                                                .foregroundStyle(Theme.Color.ink2)
+                                        } else {
+                                            Text("年月の記録なし").font(.subheadline)
+                                        }
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    if let id = item.memoryID { AchievementThumbnail(id: id) }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 4)
                             }
                             .accessibilityHint("詳細を開きます")

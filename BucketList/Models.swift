@@ -187,6 +187,12 @@ enum TagCoverage { case all, some, none }
 
 // MARK: - Item
 
+// A nil edit preserves a previously attached memory when checking off again.
+// An explicit edit with a nil identifier removes only the Photos reference.
+struct AchievementMemory: Equatable {
+    let identifier: String?
+}
+
 struct BucketItem: Identifiable, Codable, Equatable, Hashable {
     var id: Int
     var title: String
@@ -202,7 +208,8 @@ struct BucketItem: Identifiable, Codable, Equatable, Hashable {
     private var confirmedDay: DateComponents?
     var calendarDay: Int? { confirmedDay?.day }
 
-    mutating func recordAchievement(_ date: Date, day: Int?) {
+    mutating func recordAchievement(_ date: Date, day: Int?, memory: AchievementMemory? = nil) {
+        if let memory { memoryID = memory.identifier }
         doneAt = date
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         confirmedDay = day != nil && day == parts.day ? parts : nil
@@ -999,19 +1006,21 @@ final class AppStore: ObservableObject {
     // Mark a single item done with an explicit achievement date — used by the
     // detail sheet where the user picks the 年月 before tapping 達成. Shares the
     // celebration copy/haptics with `toggle`.
-    func markDone(id: Int, date: Date, day: Int? = nil) {
-        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+    @discardableResult
+    func markDone(id: Int, date: Date, day: Int? = nil, memory: AchievementMemory? = nil) -> Bool {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
         var next = items
         next[idx].pendingCapture = nil
         next[idx].done = true
-        next[idx].recordAchievement(date, day: day)
+        next[idx].recordAchievement(date, day: day, memory: memory)
         let operation = items[idx].done ? nil : Analytics.Operation(.completeItem)
-        let saved = storeItemChanges(next)
+        let saved = storeItemChanges(next, requiring: id)
         operation?.finish(saved ? .success : .error, error: .storage)
-        guard saved else { return }
+        guard saved else { return false }
         Haptics.success()
         celebrate(next[idx])
         if operation != nil && lastDocumentSaveSucceeded { Analytics.itemDone(next[idx], source: "detail") }
+        return true
     }
 
     // Checking something off is the product's reward moment — the copy
