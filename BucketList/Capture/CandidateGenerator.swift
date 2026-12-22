@@ -154,32 +154,14 @@ enum CandidateGenerator {
     }
 
     static func pageTitle(_ metadata: LinkMetadata) -> PageSubject? {
-        guard metadata.sourceType == .web, let heading = metadata.title else { return nil }
-        func useful(_ name: String) -> Bool {
-            ScreenshotCapture.compactTitle(name) && !GenericTitle.isGeneric(name) &&
-                !RuleBasedCandidate.isSectionLabel(name) &&
-                !["スケジュール", "カレンダー", "営業日", "開催日程", "開催概要"].contains(name) &&
-                metadata.siteName?.caseInsensitiveCompare(name) != .orderedSame &&
-                !name.hasSuffix("公式") && !name.contains("�")
-        }
-        if let subject = metadata.subject, useful(subject.name) { return subject }
-
-        // Preserve the full name (including branch or model) only when the
-        // same phrase occurs in the description, separated from page chrome.
-        let segments = heading.components(separatedBy: CharacterSet(charactersIn: "|｜"))
-        guard segments.count > 1 else { return nil }
-        let names = segments.map { part in
-            part.replacingOccurrences(of: #"^\s*【公式】|\s+[:：]\s+(?:商品情報|詳細|公式サイト)$"#,
-                                      with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { value in
-            value.count >= 4 && useful(value) && metadata.description?.contains(value) == true
-                && value.range(of: #"公式サイト|ご案内|商品情報|ランキング|口コミ|予約はこちら|ネットストア"#, options: .regularExpression) == nil
-        }
-        guard names.count == 1, let name = names.first else { return nil }
-        let intent = WishDecision.inferred(name, text: heading)
-        return PageSubject(name: name, tag: intent.tag ?? Classifier.tags(heading).first,
-                           recipe: intent == .cook && heading.contains("レシピ"))
+        // Repeated headings can name a platform or publisher instead of the item.
+        guard metadata.sourceType == .web, let subject = metadata.subject,
+              let heading = metadata.title, heading.localizedCaseInsensitiveContains(subject.name),
+              ScreenshotCapture.compactTitle(subject.name), !GenericTitle.isGeneric(subject.name),
+              !RuleBasedCandidate.isSectionLabel(subject.name),
+              metadata.siteName?.caseInsensitiveCompare(subject.name) != .orderedSame,
+              !subject.name.hasSuffix("公式"), !subject.name.contains("�") else { return nil }
+        return subject
     }
 
     static func recipeTitle(_ raw: String) -> String {

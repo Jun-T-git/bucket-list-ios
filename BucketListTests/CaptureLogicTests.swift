@@ -851,6 +851,12 @@ struct WebSubjectTests {
         #expect(CandidateGenerator.pageTitle(md) == nil)
     }
 
+    @MainActor @Test func repeatedPublisherIsNotEvidenceOfTheSubject() {
+        let md = LinkMetadata(resolvedURL: URL(string: "https://example.org/detail")!, sourceType: .web,
+                              title: "星空の旅｜青空文庫シリーズ", description: "青空文庫シリーズ最新刊です")
+        #expect(CandidateGenerator.pageTitle(md) == nil)
+    }
+
     @MainActor @Test func openingHoursAreNotTheVenue() {
         let md = LinkMetadata(resolvedURL: URL(string: "https://example.org/hours")!, sourceType: .web,
                               title: "営業時間｜森のホテル", description: "営業時間の案内", siteName: "森のホテル")
