@@ -2,6 +2,29 @@ import AVFoundation
 import CoreImage
 import UIKit
 
+// Keep the opening and musical cadence intact. Distribute whole frames, not rounded seconds.
+enum RecapTiming {
+    static let fps = 24
+    static let card = 60
+    static func frameCount(_ count: Int) -> Int { 2 * card + min(count * card, 25 * fps) }
+
+    enum Kind: Int { case photo = 0, video = 5, words = 10 }
+
+    static func plan(_ kinds: [Kind]) -> [Int] {
+        guard !kinds.isEmpty else { return [] }
+        var lengths = Array(repeating: 27, count: kinds.count)
+        let remaining = frameCount(kinds.count) - 2 * card - lengths.reduce(0, +)
+        // Give text up to ten extra frames and video up to five, preserving a minimum photo hold.
+        for _ in 0..<remaining {
+            guard let index = lengths.indices.filter({ lengths[$0] < card }).min(by: {
+                lengths[$0] - kinds[$0].rawValue < lengths[$1] - kinds[$1].rawValue
+            }) else { break }
+            lengths[index] += 1
+        }
+        return [card] + lengths + [card]
+    }
+}
+
 enum RecapMovie {
     final class Result {
         init(url: URL, silentURL: URL, missing: Int, stillVideos: Int) {
@@ -26,8 +49,7 @@ enum RecapMovie {
     struct Unavailable: Error {}
     private static let pixels = CGRect(x: 0, y: 0, width: 1080, height: 1920)
     private static let canvas = CGRect(x: 0, y: 0, width: 720, height: 1280)
-    private static let fps: Int32 = 24
-    private static let frames = 60 // 2.5 seconds, shared by every score and its closing phrase
+    private static let fps = Int32(RecapTiming.fps)
     enum Failure: Error { case encoding, soundtrack, tooMany }
     private static let outputFolder = FileManager.default.temporaryDirectory.appendingPathComponent("WishesRecaps", isDirectory: true)
 
@@ -60,12 +82,14 @@ enum RecapMovie {
         let music = film.song != .silent
         var thumbnails = [Int: UIImage]()
         var items = [BucketItem]()
+        var videos = Set<Int>()
         for (offset, item) in film.items.enumerated() {
             await progress(0.1 * Double(offset) / Double(film.items.count))
             try Task.checkCancellation()
             if let asset = MemoryLibrary.asset(item.memoryID),
                let image = await MemoryLibrary.image(asset, size: 480) {
                 thumbnails[item.id] = image
+                if asset.mediaType == .video { videos.insert(item.id) }
             }
             let needsImage = film.mediaOnly || !film.titles
             if !needsImage || thumbnails[item.id] != nil { items.append(item) }
@@ -119,12 +143,22 @@ enum RecapMovie {
         case .scrapbook, .calendar, .gallery:
             pages = RecapPages(style: film.style, items: items, thumbnails: thumbnails, titles: film.titles, dates: dates, caption: caption)
         }
-        let total = items.count + 2
+        let plan = RecapTiming.plan(items.map { item in
+            if thumbnails[item.id] == nil { return .words }
+            return videos.contains(item.id) ? .video : .photo
+        })
+        let total = plan.count
+        let length = plan.reduce(0, +)
+        var offset = 0
         var missing = film.items.count - items.count
         var stillVideos = 0
         var calendarFrame: CGImage?
         var previous: CIImage?
         for index in 0..<total {
+            let frames = plan[index]
+            let slide = max(7, frames * 17 / RecapTiming.card)
+            let dissolve = max(4, frames * 10 / RecapTiming.card)
+            defer { offset += frames }
             try Task.checkCancellation()
             let item = index > 0 && index < total - 1 ? items[index - 1] : nil
             var still: CIImage?
@@ -176,7 +210,7 @@ enum RecapMovie {
                     signature = await WishesMark.movieFrame(seconds: seconds)
                     guard signature != nil else { throw Failure.encoding }
                 }
-                let number = index * frames + frame
+                let number = offset + frame
                 try autoreleasepool {
                     var pixel: CVPixelBuffer?
                     guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixel) == kCVReturnSuccess, let pixel else { throw Failure.encoding }
@@ -211,14 +245,14 @@ enum RecapMovie {
                             scene = mark.composited(over: scene)
                         }
                         var output = scene.transformed(by: CGAffineTransform(scaleX: 1.5, y: 1.5))
-                        if film.style == .path && frame < 17, let previous {
-                            let x = CGFloat(frame) / 17
+                        if film.style == .path && frame < slide, let previous {
+                            let x = CGFloat(frame) / CGFloat(slide)
                             let delta = pixels.height * x*x*(3-2*x)
                             let departing = previous.transformed(by: CGAffineTransform(translationX: 0, y: delta))
                             let arriving = output.transformed(by: CGAffineTransform(translationX: 0, y: delta - pixels.height))
                             output = departing.composited(over: arriving).cropped(to: pixels)
-                        } else if frame < 10, let previous {
-                            let x = CGFloat(frame) / 10
+                        } else if frame < dissolve, let previous {
+                            let x = CGFloat(frame) / CGFloat(dissolve)
                             output = previous.applyingFilter("CIDissolveTransition", parameters: [
                                 kCIInputTargetImageKey: output, kCIInputTimeKey: x*x*(3-2*x)])
                         }
@@ -229,7 +263,7 @@ enum RecapMovie {
                     }
                     guard sink.append(pixel, withPresentationTime: CMTime(value: Int64(number), timescale: fps)) else { throw Failure.encoding }
                 }
-                if frame % 6 == 0 { await progress(0.1 + 0.85 * Double(number + 1) / Double(total * frames)) }
+                if frame % 6 == 0 { await progress(0.1 + 0.85 * Double(number + 1) / Double(length)) }
             }
         }
         input.markAsFinished()
@@ -436,7 +470,7 @@ enum RecapMovie {
         // Each original score reserves its final scene for a tonic cadence.
         // Keep that ending even for a single-wish film, without looping the intro.
         let sourceRange = try await track.load(.timeRange)
-        let ending = CMTime(value: Int64(frames), timescale: fps)
+        let ending = CMTime(value: Int64(RecapTiming.card), timescale: fps)
         let cut = duration - ending
         let body = CMTimeMinimum(cut, sourceRange.duration - ending)
         guard body > .zero, (cut - body).seconds < 0.05 else { throw Failure.soundtrack }

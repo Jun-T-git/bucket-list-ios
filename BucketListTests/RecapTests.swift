@@ -105,7 +105,7 @@ struct RecapTests {
         let other = (2...12).map { wish(30+$0, month: $0, media: "month-\($0)") }
         let all = Recap(burst + other)
         let picks = all.picks(.auto)
-        #expect(picks.count == 10)
+        #expect(picks.count == 12)
         #expect(picks.filter { $0.id <= 30 }.count == 1)
         #expect(picks.last?.id == 42)
         #expect(picks == Recap(Array(all.items.reversed())).picks(.auto))
@@ -227,7 +227,7 @@ struct RecapTests {
             let url = try #require(Bundle.main.url(forResource: song.rawValue, withExtension: "m4a"))
             let asset = AVURLAsset(url: url)
             let duration = try await asset.load(.duration)
-            #expect(abs(duration.seconds - Double(Recap.limit + 2) * 2.5) < 0.05)
+            #expect(duration.seconds >= 30 - 0.05)
         }
     }
 
@@ -327,13 +327,46 @@ struct RecapTests {
         } catch is RecapMovie.Unavailable {}
     }
 
+    @Test func allModesCanReachTwentyInThirtySeconds() {
+        let calendar = Clock.calendar
+        let start = Clock.today
+        let all = Recap((1...20).map { i in
+            var item = wish(i, media: "photo-\(i)")
+            item.doneAt = calendar.date(byAdding: .day, value: i, to: start)
+            return item
+        })
+        for mode in Recap.Mode.allCases {
+            let film = Recap(all.picks(mode, manual: Set(1...20)))
+            #expect(film.items.count == 20)
+            #expect(film.durationText == "30秒")
+        }
+    }
+
+    @Test func timelineNeverDriftsAndProtectsTheEnding() {
+        for count in 1...Recap.limit {
+            for text in 0...count {
+                let kinds: [RecapTiming.Kind] = (0..<count).map {
+                    $0 < text ? .words : ($0.isMultiple(of: 3) ? .video : .photo)
+                }
+                let plan = RecapTiming.plan(kinds)
+                #expect(plan.count == count + 2)
+                #expect(plan.first == 60 && plan.last == 60)
+                #expect(plan.allSatisfy { (27...60).contains($0) })
+                #expect(plan.reduce(0, +) == min(720, (count + 2) * 60))
+            }
+        }
+        let mixed = RecapTiming.plan([.words, .video] + Array(repeating: .photo, count: 18))
+        #expect(mixed[1] > mixed[2] && mixed[2] > mixed[3])
+        #expect(RecapTiming.plan(Array(repeating: .photo, count: 20))[1] == 30)
+    }
+
     @Test func limitBeforeRendering() async throws {
         let film = Recap((0...Recap.limit).map { wish($0) })
         do {
             _ = try await RecapMovie.render(film) { _ in }
             Issue.record("An oversized request must not reach the encoder")
         } catch RecapMovie.Failure.tooMany {}
-        #expect(Recap(film.picks(.manual, manual: Set(0...Recap.limit))).durationText == "55秒")
+        #expect(Recap(film.picks(.manual, manual: Set(0...Recap.limit))).durationText == "30秒")
     }
 
     @Test func stylePostersIncludeEveryDesign() async {

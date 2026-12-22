@@ -147,7 +147,7 @@ enum RecapSelection {
         var picks = [Candidate]()
         var used = Set<Int>(), usedMedia = Set<String>()
         var words = 0
-        for _ in 0..<10 {
+        for _ in 0..<Recap.limit {
             var best: Candidate?
             var high = -Double.infinity
             for c in pool {
@@ -185,6 +185,8 @@ enum RecapSelection {
                 if score > high { high = score; best = c }
             }
             guard let best else { break }
+            // Extend beyond ten for strong, distinct moments, never just to fill the time.
+            if picks.count >= 10 && high < 3 { break }
             picks.append(best)
             used.insert(best.item.id)
             if let id = best.item.memoryID { usedMedia.insert(id) }

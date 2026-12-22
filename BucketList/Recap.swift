@@ -50,7 +50,7 @@ struct Recap: Equatable {
     }
 
     var durationText: String {
-        let tenths = (items.count + 2) * 25
+        let tenths = RecapTiming.frameCount(items.count) * 10 / RecapTiming.fps
         return "\(tenths / 10)" + (tenths % 10 == 0 ? "秒" : ".5秒")
     }
 
@@ -493,9 +493,6 @@ private struct RecapStudio: View {
                         Button("選択を解除") { draft.manual.removeAll() }
                             .font(.subheadline).disabled(draft.manual.isEmpty)
                     }
-                    if selected.count == Recap.limit {
-                        Text("入れ替えるには、先にチェックを外してください。").font(.caption)
-                    }
                     DisclosureGroup("Wishを選ぶ", isExpanded: $choosingWishes) {
                         ForEach(eligible.items) { item in
                             row(item, selected: selected)
@@ -508,7 +505,7 @@ private struct RecapStudio: View {
                         Spacer()
                         if pending { ProgressView().controlSize(.small) }
                         else {
-                            Text("\(selected.count) / \(draft.mode == .auto ? 10 : Recap.limit)件").monospacedDigit()
+                            Text("\(selected.count) / \(Recap.limit)件").monospacedDigit()
                         }
                     }.textCase(nil)
                 }
