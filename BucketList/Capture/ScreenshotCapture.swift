@@ -175,6 +175,10 @@ enum ScreenshotCapture {
               !["詳細はこちら", "今すぐ予約", "予約", "購入", "プロフィール", "リール", "ログイン",
                 "広告", "スポンサー", "送料無料", "コメントを見る", "もっと読む"].contains(line)
         else { return false }
+        // Reject review clauses even if punctuation vanished during OCR.
+        // Keep a noun such as 「石窯のピザ」 or 「クリームとの食べ比べ」.
+        let opinion = #"(?:が|は|も)(?:抜群|最高|絶品|格別|人気|魅力|大満足|たまらない|たまらん|良い|いい|すごい|嬉しい|ぴったり|ピッタリ|バッチリ|ばっちり)$"#
+        guard line.range(of: opinion, options: .regularExpression) == nil else { return false }
         let noise = #"[。！？!?＃#]|^[a-zA-Z0-9.]+[_.][a-zA-Z0-9._]+$|^.*[0-9]+件.*$|(です|ます|した|する|たい|行く|見る|作る|ください|しよう|しようね|はこちら|を予約|を購入|してね|てみて|を保存)$"#
         return line.range(of: noise, options: .regularExpression) == nil
     }

@@ -152,10 +152,96 @@ enum PostContext {
         return sources.contains { compact($0).contains(name) }
     }
 
+    // Compare normalized field labels, but preserve the original spelling of
+    // values. A destination and evidence of an in-person visit must agree.
+    static func shopTitle(_ text: String) -> String? {
+        // An address alone does not mean the reader is a prospective visitor.
+        // Leave mixed purposes, status notices and instructions to normal inference.
+        let purpose = WishDecision.inferred("", text: text)
+        guard ![.cook, .buy, .stay].contains(purpose),
+              text.range(of: #"作り方|通販|お取り寄せ|オンライン|ネット販売|店舗一覧|\d+\s*選|まとめ"#, options: .regularExpression) == nil
+        else { return nil }
+        let lines = text.components(separatedBy: .newlines).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        func key(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "ja_JP"))
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        let shops: Set<String> = ["店名", "店舗名", "店舗", "お店", "お店の名前", "shop", "storename", "shopname"]
+        let locations: Set<String> = ["住所", "所在地", "場所", "アクセス", "最寄駅", "最寄り駅", "address", "access"]
+        let schedules: Set<String> = ["営業時間", "営業日", "定休日", "hours", "open"]
+        let details = locations.union(schedules)
+        let separators = CharacterSet(charactersIn: "】］]〉》〕）):：｜|＝=")
+        var names: [String: String] = [:]
+        var hasActivity = false
+        var hasLocation = false
+        var hasHours = false
+        var pendingDetail: String?
+        var pendingName = false
+        for line in lines {
+            let split = line.rangeOfCharacter(from: separators)
+            let field = key(String(line[..<(split?.lowerBound ?? line.endIndex)].prefix(32)))
+            let value = split.map { String(line[$0.upperBound...]).trimmingCharacters(in: .whitespaces.union(separators)) } ?? ""
+            // OCR can split a field from its value. Do not consume the next label.
+            if let previous = pendingDetail, !details.contains(field), !shops.contains(field) {
+                hasLocation = hasLocation || locations.contains(previous)
+                hasHours = hasHours || schedules.contains(previous)
+                pendingDetail = nil
+                continue
+            }
+            pendingDetail = nil
+            if details.contains(field) {
+                guard !pendingName else { return nil }
+                if value.isEmpty { pendingDetail = field }
+                else if locations.contains(field) { hasLocation = true }
+                else { hasHours = true }
+                continue
+            }
+            // Hours and walking directions may be unlabelled in the caption.
+            if line.range(of: #"駅.{0,12}徒歩\h*\d+分"#, options: .regularExpression) != nil { hasLocation = true }
+            if line.range(of: #"\d{1,2}[:：]\d{2}\h*[-–〜～~]\h*\d{1,2}[:：]\d{2}"#, options: .regularExpression) != nil { hasHours = true }
+            let rawName: String
+            if shops.contains(field) {
+                guard !pendingName else { return nil }
+                if value.isEmpty { pendingName = true; continue }
+                rawName = value
+            } else if pendingName {
+                rawName = line
+            } else if let pin = line.firstIndex(of: "📍"), !line[..<pin].contains(where: \.isLetter) {
+                rawName = String(line[line.index(after: pin)...])
+                if rawName.range(of: #"〒|丁目|番地|\d[-－]\d|^\s*\S{2,3}[都道府県]\S+[市区町村]"#, options: .regularExpression) != nil {
+                    hasLocation = true
+                    continue
+                }
+            } else {
+                // Metadata identifies a business. Only narrative evidence from
+                // a visitor's perspective justifies adding an action to its name.
+                hasActivity = hasActivity || ImageWish.hasVisitorActivity(line)
+                continue
+            }
+            pendingName = false
+            let name = rawName.prefix { !"【［[#＃｜|".contains($0) }
+                .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "「」『』“”")))
+            guard ScreenshotCapture.compactTitle(name), !name.hasSuffix("駅"),
+                  !ImageWish.isDish(name), !details.contains(key(name)),
+                  name.range(of: #"[/／]|住所|営業時間|アクセス|📍|^[0-9]"#, options: .regularExpression) == nil else { return nil }
+            names[key(name)] = name
+        }
+        guard hasLocation || hasHours, !pendingName, names.count == 1, let name = names.values.first else { return nil }
+        // Never infer a visit from just a business address or opening time.
+        guard hasLocation, hasHours, hasActivity, name.count <= 17,
+              text.range(of: #"閉店|閉業|休業|営業.{0,4}(終了|休止|停止)|移転|入店不可"#, options: .regularExpression) == nil else { return name }
+        return name + "に行く"
+    }
+
     // A location pin can sit inside a single long line. Quoted station names
     // further down the directions are not the destination of the post.
     static func featuredVenue(_ raw: String) -> (title: String, intent: WishDecision.Intent)? {
         let text = String(raw.prefix(3200))
+        if let visit = shopTitle(text) {
+            return (visit, Classifier.tags(text).contains("food") ? .taste : .other)
+        }
         let lines = text.components(separatedBy: .newlines)
         var venues = Set<String>()
         var dishes = Set<String>()

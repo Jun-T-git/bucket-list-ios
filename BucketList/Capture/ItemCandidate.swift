@@ -15,6 +15,9 @@ struct ItemCandidate {
     var readable: Bool = true
     var sourceURL: URL?
     var canonical: URL?
+    // Only a visit composed from a verified shop label can survive the
+    // preview-image fallback. A later title edit invalidates the exception.
+    var verifiedVisitTitle: String? = nil
 
     var bestURL: URL? { canonical ?? sourceURL }
 
@@ -31,7 +34,7 @@ struct ItemCandidate {
     // This never authorizes an automatic background overwrite.
     var isSocialSuggestion: Bool {
         readable && shouldConfirm && PostContext.supports(SourceType.detect(from: bestURL))
-            && ScreenshotCapture.compactTitle(title) && !title.hasPrefix("この")
+            && (title == verifiedVisitTitle || ScreenshotCapture.compactTitle(title)) && !title.hasPrefix("この")
     }
 
     // Safe placeholder used whenever nothing better could be derived.

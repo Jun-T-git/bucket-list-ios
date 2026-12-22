@@ -313,6 +313,53 @@ struct LinkIntentTests {
 }
 
 struct SocialMetadataTests {
+    @MainActor @Test func restaurantCardWinsOverReview() async throws {
+        let lines = ["【🏠店　　名】cafeao星浜店", "【📍住　　所】星浜町", "営業時間：朝から夕方", "ワッフルを注文", "クリームとの相性が抜群！"]
+        let link = try #require(URL(string: "https://www.instagram.com/reel/DEMO123/"))
+        let post = LinkMetadata(resolvedURL: link, sourceType: .instagram, description: lines.joined(separator: "\n"))
+        let result = await CandidateGenerator.resolve(metadata: post, memo: "", caption: "", existingTags: Tags.defaults)
+        #expect(result.title == "cafeao星浜店に行く")
+        #expect(result.tags.contains("food"))
+        #expect(!result.shouldConfirm)
+        let image = ImageWish(lines: lines, labels: [:])
+        var preview = try #require(image.candidates(tags: []).first)
+        #expect(preview.title == result.title)
+        preview.sourceURL = link
+        #expect(preview.isSocialSuggestion)
+        preview.title = "別の店に行く"
+        #expect(!preview.isSocialSuggestion)
+        #expect(!ScreenshotCapture.compactTitle("クリームとの相性が抜群"))
+        #expect(!ScreenshotCapture.compactTitle("もちもちの生地がたまらない"))
+    }
+
+    @Test func visitRequiresOneShopAndLocationContext() {
+        #expect(PostContext.shopTitle("店舗名：喫茶 星浜\n営業時間：10時") == "喫茶 星浜")
+        #expect(PostContext.shopTitle("【店 名】青空\n【店 名】若葉\n住所：港町") == nil)
+        #expect(PostContext.shopTitle("店名：@user\n住所：港町") == nil)
+        #expect(PostContext.shopTitle("店名：珈琲屋\nパンケーキ") == nil)
+        #expect(PostContext.shopTitle("【店名】星浜カフェのパンケーキ専門店中央駅前店\n住所：港町") == "星浜カフェのパンケーキ専門店中央駅前店")
+    }
+
+    @Test func visitEvidenceIsIndependentOfLayout() {
+        for text in [
+            "🔖 店　舗 名｜喫茶 星浜\n所 在 地：海辺町",
+            "[Shop Name] 喫茶 星浜\nHours: 8:00–18:00",
+            "【店名】\n喫茶 星浜\n【所在地】\n海辺町",
+            "店名：喫茶 星浜\n海辺駅から徒歩5分",
+            "📍喫茶 星浜\n10:00〜17:30",
+            "店舗名：喫茶 星浜\n住所：海辺区\n店名：喫茶星浜"
+        ] {
+            #expect(PostContext.shopTitle(text)?.replacingOccurrences(of: " ", with: "") == "喫茶星浜")
+            #expect(PostContext.shopTitle(text + "\n住所：港町\n営業時間：昼のみ\n陶芸を体験できる")?.replacingOccurrences(of: " ", with: "") == "喫茶星浜に行く")
+        }
+        for notice in ["スタッフ募集", "臨時休業\n名物はピザ", "店舗からのお知らせ", "見学できません", ""] {
+            #expect(PostContext.shopTitle(notice + "\n店名：喫茶 星浜\n住所：海辺区\n営業時間：昼のみ") == "喫茶 星浜")
+        }
+        for purpose in ["パスタのレシピ", "オンラインストア限定", "📍別のお店", "週末のカフェ3選"] {
+            #expect(PostContext.shopTitle(purpose + "\n店名：喫茶 星浜\n住所：海辺区") == nil)
+        }
+    }
+
     @Test func venueOutranksTransitAndPromotionalQuotes() {
         let hotel = "温泉旅行ならここ！📍 HOTEL THE HIGHLAND RESORT, a collection ■アクセス 「青空」駅から「星浜」駅へ"
         #expect(PostContext.featuredVenue(hotel)?.title == "THE HIGHLAND RESORT")
