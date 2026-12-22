@@ -349,7 +349,7 @@ struct YearRecapBanner: View {
                 play = true
             } label: {
                 HStack(spacing: 14) {
-                    RecapPrints(items: items, compact: true)
+                    RecapPrints(items: items)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("\(String(year))年の振り返りムービー")
                             .font(.subheadline.bold()).foregroundStyle(Theme.Color.green700)
@@ -395,32 +395,26 @@ struct YearRecapBanner: View {
 
 private struct RecapPrints: View {
     let items: [BucketItem]
-    var compact = false
 
     var body: some View {
         let picks = Recap.prints(items)
-        let width: CGFloat = compact ? 38 : 70
-        let spread: CGFloat = compact ? 14 : 25
+        let width: CGFloat = 38
+        let spread: CGFloat = 14
         ZStack {
             ForEach(Array(picks.enumerated()), id: \.element.id) { index, item in
                 let position = CGFloat(index) - CGFloat(picks.count - 1) / 2
                 Group {
                     if let id = item.memoryID {
-                        MemoryThumbnail(id: id, size: compact ? 144 : 300, network: false)
+                        MemoryThumbnail(id: id, size: 144, network: false)
                     } else {
                         ZStack {
                             [Theme.Color.sun100, Theme.Color.peach100, Theme.Color.green100][index % 3]
-                            if compact || index != picks.count / 2 {
-                                Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(Theme.Color.green700)
-                            } else {
-                                Text(item.title).font(.system(size: 11, weight: .semibold, design: .serif))
-                                    .multilineTextAlignment(.center).lineLimit(3).padding(5).foregroundStyle(Theme.Color.ink0)
-                            }
+                            Image(systemName: "checkmark").font(.headline.bold()).foregroundStyle(Theme.Color.green700)
                         }
                     }
                 }
                 .frame(width: width, height: width)
-                .padding(compact ? 2 : 4).padding(.bottom, compact ? 4 : 9)
+                .padding(2).padding(.bottom, 4)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 3))
                 .shadow(color: .black.opacity(0.2), radius: 4, y: 3)
                 .rotationEffect(.degrees(Double(position * 13 + 5)))
@@ -428,7 +422,7 @@ private struct RecapPrints: View {
                 .zIndex(index == picks.count / 2 ? 1 : 0)
             }
         }
-        .frame(width: compact ? 68 : 132, height: compact ? 58 : 112)
+        .frame(width: 68, height: 58)
         .accessibilityHidden(true)
     }
 }
@@ -443,74 +437,70 @@ private struct RecapCover: View {
     let edit: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var summary: String {
+        if empty { return "最初の達成から振り返れます" }
+        if pending { return "思い出を選んでいます…" }
+        if film.items.isEmpty { return "思い出を選ぶ" }
+        if retry { return "もう一度準備する" }
+        let total = film.periodTotal ?? film.items.count
+        let count = total == film.items.count ? "達成 \(total)件" : "達成 \(total)件 · 選択 \(film.items.count)件"
+        return "\(count)  ·  \(film.durationText)"
+    }
+
     var body: some View {
         let available = !film.items.isEmpty
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "film").foregroundStyle(Theme.Color.sun300)
-                Text("振り返りムービー").font(.subheadline.weight(.semibold))
-                Spacer()
-                if !empty {
-                    Button(action: edit) {
-                        Label("編集", systemImage: "slider.horizontal.3").font(.subheadline.bold())
-                            .padding(.horizontal, 13).frame(height: 34)
-                            .background(.white.opacity(0.15), in: Capsule())
-                    }.frame(minHeight: 44)
-                }
-            }
+        HStack(spacing: 6) {
             Button(action: available ? play : edit) {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if pending {
-                            Text("思い出を選んでいます…").font(.headline)
-                        } else if !available {
-                            Text(empty ? "叶えたら、ここに一本のムービーが届きます。" : "思い出を選ぶ")
-                                .font(.headline)
-                        } else {
-                            Text(film.range).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-                            Text(film.coverTitle.isEmpty ? "叶えたこと" : film.coverTitle)
-                                .font(.system(.title2, design: .serif, weight: .bold)).lineLimit(2)
-                            Text(film.periodTotal == film.items.count
-                                 ? "叶えたWish  \(film.items.count)件"
-                                 : "達成 \(film.periodTotal ?? 0)件  ·  選択 \(film.items.count)件")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.88))
+                HStack(spacing: 12) {
+                    if !typeSize.isAccessibilitySize {
+                        ZStack {
+                            if available { RecapPrints(items: film.items) }
+                            if pending {
+                                ProgressView().tint(Theme.Color.green700)
+                            } else {
+                                Image(systemName: available ? "play.fill" : "film")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(.black.opacity(0.64), in: Circle())
+                                    .overlay {
+                                        if let progress, available && !retry {
+                                            Circle().trim(from: 0, to: progress)
+                                                .stroke(.white, lineWidth: 2).rotationEffect(.degrees(-90))
+                                        }
+                                    }
+                            }
                         }
+                        .frame(width: 68, height: 58)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("振り返りムービー").font(.subheadline.bold()).foregroundStyle(Theme.Color.green700)
+                        Text(summary).font(.caption.monospacedDigit()).foregroundStyle(Theme.Color.ink1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if available && !typeSize.isAccessibilitySize {
-                        RecapPrints(items: film.items)
-                    }
                 }
                 .contentShape(Rectangle())
-            }.disabled(empty || pending)
-            if available {
-                Button(action: play) {
-                    HStack(spacing: 9) {
-                        Image(systemName: "play.fill").font(.subheadline)
-                        Text(retry ? "もう一度準備する" : "再生する").font(.subheadline.bold())
-                        Spacer()
-                        if let progress, !retry {
-                            ProgressView(value: progress).tint(Color(red: 0.09, green: 0.34, blue: 0.23)).frame(width: 54)
-                        }
-                        Text(film.durationText).font(.caption.monospacedDigit().bold())
-                    }
-                    .foregroundStyle(Color(red: 0.07, green: 0.27, blue: 0.18))
-                    .padding(.horizontal, 18).frame(minHeight: 46).background(.white, in: Capsule())
-                }
+            }
+            .disabled(empty || pending)
+            .accessibilityLabel(available ? "振り返りムービーを再生" : "振り返りムービー")
+            .accessibilityValue([film.range, summary].filter { !$0.isEmpty }.joined(separator: "、"))
+            if !empty {
+                Button(action: edit) {
+                    Image(systemName: "slider.horizontal.3").font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.Color.green700)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.Color.green50, in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("振り返りムービーを編集")
             }
         }
-        .buttonStyle(.plain).foregroundStyle(.white)
-        .padding(.horizontal, 19).padding(.top, 10).padding(.bottom, 18)
-        .background {
-            ZStack(alignment: .topTrailing) {
-                LinearGradient(colors: [Color(red: 0.09, green: 0.31, blue: 0.23), Color(red: 0.04, green: 0.19, blue: 0.16)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [.yellow.opacity(0.21), .clear], center: .trailing, startRadius: 0, endRadius: 210)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
+        .buttonStyle(.plain)
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .background(Theme.Color.paper0, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.Color.cardBorder, lineWidth: 1) }
     }
 }
+
 
 struct RecapCard: View {
     @EnvironmentObject private var store: AppStore

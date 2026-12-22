@@ -176,9 +176,8 @@ struct ContentView: View {
                                 addOpen = true
                             }
                         })
-            // Detail is a glance, not a destination — medium keeps the list
-            // in peripheral view; pull up for the full sheet.
-            .presentationDetents([.medium, .large])
+            // Leave room for the attachment controls and the completion button.
+            .presentationDetents([.height(530), .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $optionsOpen) {

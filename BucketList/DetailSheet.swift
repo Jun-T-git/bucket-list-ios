@@ -28,11 +28,6 @@ struct DetailSheet: View {
                     if live.done { MemoryEditor(item: live) }
                     SectionLabel(text: "達成日")
                     achievementDate
-                    if !live.done {
-                        MemoryEditor(item: live, draft: $pendingMemory)
-                            .padding(.horizontal, 12).padding(.vertical, 4)
-                            .background(Theme.Color.green50, in: RoundedRectangle(cornerRadius: 14))
-                    }
                     SectionLabel(text: "優先度")
                     PriorityPill(priority: item.priority, size: .md)
                     SectionLabel(text: "シーズン")
@@ -47,6 +42,12 @@ struct DetailSheet: View {
                     Color.clear.frame(height: 20)
                 }
                 .padding(.horizontal, 24).padding(.top, 14)
+            }
+            if !live.done {
+                MemoryEditor(item: live, draft: $pendingMemory)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Theme.Color.green50, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 24).padding(.top, 10)
             }
             footer
         }

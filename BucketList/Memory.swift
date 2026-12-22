@@ -88,6 +88,7 @@ struct MemoryThumbnail: View {
     var showStatus = true
     var size: CGFloat = 960
     var network = true
+    var fit = false
     @State private var image: UIImage?
     @State private var missing = false
     @State private var video = false
@@ -97,7 +98,7 @@ struct MemoryThumbnail: View {
         GeometryReader { geo in
             ZStack {
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
                 } else {
                     Color(red: 0.05, green: 0.21, blue: 0.16)
                 }
@@ -142,7 +143,7 @@ struct MemorySheet: View {
             }
             .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完了") { dismiss() } }
-        }.presentationDetents([.medium, .large])
+        }.presentationDetents([.height(440), .large])
     }
 }
 
@@ -176,19 +177,27 @@ struct MemoryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let id = identifier {
-                MemoryThumbnail(id: id).frame(height: draft == nil ? 154 : 104).clipShape(RoundedRectangle(cornerRadius: 16))
+            if draft == nil, let id = identifier {
+                MemoryThumbnail(id: id, fit: true).frame(height: 154)
+                    .background(Theme.Color.paper2, in: RoundedRectangle(cornerRadius: 16))
             }
-            HStack {
+            HStack(spacing: 10) {
+                if draft != nil, let id = identifier {
+                    MemoryThumbnail(id: id, size: 240, fit: true)
+                        .frame(width: 62, height: 62)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
                 Button {
                     Task { await pick() }
                 } label: {
                     Label(identifier == nil ? "写真・動画を追加" : "選び直す", systemImage: "photo.badge.plus")
-                        .font(.subheadline.bold()).frame(minHeight: 40)
+                        .font(.subheadline.bold()).frame(minHeight: 44)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                Spacer()
+                .buttonStyle(.plain).foregroundStyle(Theme.Color.green700)
                 if identifier != nil {
                     Button("外す", role: .destructive) { remove = true }
+                        .frame(minWidth: 44, minHeight: 44)
                         .confirmationDialog("写真アプリの原本は残ります", isPresented: $remove, titleVisibility: .visible) {
                             Button("記録から外す", role: .destructive) { save(nil) }
                         }
