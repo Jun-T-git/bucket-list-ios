@@ -32,7 +32,7 @@ enum DeferredCapture {
         guard !item.done, (Storage.loadTweaks() ?? Tweaks()).autoClassify else { return nil }
         if let link = item.url {
             return await CandidateGenerator.make(rawURL: link, memo: item.meta,
-                                                  sharedText: item.title, existingTags: tags)
+                                                  sharedText: item.title, existingTags: tags, allowSuggestions: false)
         }
         return await OnDeviceModel.screenshot(item.title, tags: tags)
     }

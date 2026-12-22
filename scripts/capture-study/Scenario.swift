@@ -14,6 +14,7 @@ struct Observation: Encodable {
     let evidence: Bool
     let inputMS, decisionMS: Int
     let rejected: String?
+    let confirmedRead: Bool?
 }
 
 @main @MainActor struct ScenarioRun {
@@ -56,7 +57,27 @@ struct Observation: Encodable {
         let start = ProcessInfo.processInfo.systemUptime
         var title = ""
         var rejected: String?
+        var confirmedRead: Bool?
+        #if PAIRED
         if method == "A" {
+            if let source = input.image {
+                let image = OriginalImageWish(lines: source.lines, labels: source.labels)
+                _ = image.candidates(tags: tags)
+                let reading = await image.interpret()
+                title = image.candidates(tags: tags, model: reading).first?.title ?? ""
+            } else if let url = input.url {
+                fetched = input.metadata
+                let c = await OriginalGenerator.make(url: url, existingTags: tags)
+                confirmedRead = c.readable && !c.shouldConfirm
+                if (c.readable && !c.shouldConfirm) || c.isSocialSuggestion { title = c.title }
+                fetched = nil
+            }
+        }
+        let production: Character = "D"
+        #else
+        let production: Character = "A"
+        #endif
+        if method == production {
             if let image = input.image {
                 _ = image.candidates(tags:tags)
                 let reading = await image.interpret()
@@ -64,10 +85,11 @@ struct Observation: Encodable {
             } else if let url = input.url {
                 fetched = input.metadata
                 let c = await CandidateGenerator.make(url:url,existingTags:tags)
+                confirmedRead = c.readable && !c.shouldConfirm
                 if (c.readable && !c.shouldConfirm) || c.isSocialSuggestion { title = c.title }
                 fetched = nil
             }
-        } else if !input.text.isEmpty {
+        } else if (method == "B" || method == "C") && !input.text.isEmpty {
             let p = await Study.predict(input.text, assisted:method == "C")
             if let p, Study.usable(p,input.text) {
                 title = p.title
@@ -78,7 +100,7 @@ struct Observation: Encodable {
             }
         }
         let r = Observation(id:input.item.id,round:round,method:String(method),title:title,
-                            evidence:!input.text.isEmpty,inputMS:input.ms,decisionMS:Study.time(start),rejected:rejected)
+                            evidence:!input.text.isEmpty,inputMS:input.ms,decisionMS:Study.time(start),rejected:rejected,confirmedRead:confirmedRead)
         print(String(decoding:try JSONEncoder().encode(r),as:UTF8.self))
         fflush(stdout)
     }
@@ -99,10 +121,18 @@ struct Observation: Encodable {
         _ = await Study.predict(warm, assisted:true)
         _ = await ImageWish(lines:[warm],labels:[:]).interpret()
         _ = await CandidateGenerator.resolve(metadata:LinkMetadata(resolvedURL: URL(string:"https://www.instagram.com/p/DEMO/")!,sourceType:.instagram,description:warm), memo:"",caption:"",existingTags:Tags.defaults)
+        #if PAIRED
+        _ = await OriginalImageWish(lines:[warm],labels:[:]).interpret()
+        _ = await OriginalGenerator.resolve(metadata:LinkMetadata(resolvedURL: URL(string:"https://www.instagram.com/p/DEMO/")!,sourceType:.instagram,description:warm), memo:"",caption:"",existingTags:Tags.defaults)
+        #endif
         let orders = ["ABC","BCA","CAB","ACB","CBA","BAC"]
         for round in 0..<rounds {
             for (i,item) in inputs.enumerated() {
+                #if PAIRED
+                let order = (i + round).isMultiple(of: 2) ? "AD" : "DA"
+                #else
                 let order = orders[3 * ((i / 3) % 2) + (i + round) % 3]
+                #endif
                 for method in order { try await evaluate(item,method:method,round:round+1) }
             }
         }

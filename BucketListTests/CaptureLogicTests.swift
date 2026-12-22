@@ -798,3 +798,22 @@ private final class MetadataURLProtocol: URLProtocol, @unchecked Sendable {
         Self.stateLock.withLock { Self.stops += 1 }
     }
 }
+
+struct QuotedSubjectTests {
+    @MainActor @Test func quotedNamesStayTraceable() {
+        let text = "商店街の喫茶あおばで桃のプリン。"
+        func title(_ name: String, _ detail: String = "") -> String? {
+            CandidateGenerator.quotedTitle(.init(subject: name, detail: detail, intent: .taste), text: text)
+        }
+        #expect(title("喫茶あおば", "桃のプリン") == "喫茶あおばの桃のプリン")
+        #expect(title("喫茶あおば", "新作パフェ") == "喫茶あおば")
+        #expect(title("喫茶あおば西口店") == nil)
+        #expect(title("商店街", "あおば") == "商店街")
+        #expect(title("喫茶あおばで桃のプリン。") == nil)
+    }
+
+    @Test func dishIsNotAVenue() {
+        #expect(!ImageWish.canPair("ピザ", with: "プリン"))
+        #expect(!ImageWish.canPair("焼き菓子", with: "投稿アカウント"))
+    }
+}

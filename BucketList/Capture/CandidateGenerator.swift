@@ -15,15 +15,15 @@ enum CandidateGenerator {
     // (Instagram/X/TikTok) a server-side read of the URL returns only the poster,
     // so this text is often the ONLY place the real subject ("ABC Cafe") appears.
     static func make(rawURL: String, memo: String = "", sharedText: String = "",
-                     existingTags: [TagDef]) async -> ItemCandidate {
+                     existingTags: [TagDef], allowSuggestions: Bool = true) async -> ItemCandidate {
         guard let url = URLSafety.normalized(rawURL) else {
             return ItemCandidate.fallback(url: nil)
         }
-        return await make(url: url, memo: memo, sharedText: sharedText, existingTags: existingTags)
+        return await make(url: url, memo: memo, sharedText: sharedText, existingTags: existingTags, allowSuggestions: allowSuggestions)
     }
 
     static func make(url: URL, memo: String = "", sharedText: String = "",
-                     existingTags: [TagDef]) async -> ItemCandidate {
+                     existingTags: [TagDef], allowSuggestions: Bool = true) async -> ItemCandidate {
         let source = SourceType.detect(from: url)
         if PostContext.supports(source), memo.isEmpty,
            let subject = PostContext.soleSubject(PostContext.clean(sharedText)) {
@@ -68,12 +68,12 @@ enum CandidateGenerator {
                 return .fallback(url: url)
             }
         }
-        return await resolve(metadata: metadata, memo: memo, caption: caption, existingTags: existingTags)
+        return await resolve(metadata: metadata, memo: memo, caption: caption, existingTags: existingTags, allowSuggestions: allowSuggestions)
     }
 
     // Shared by normal imports and offline tests using synthetic metadata.
     static func resolve(metadata: LinkMetadata, memo: String, caption: String,
-                        existingTags: [TagDef]) async -> ItemCandidate {
+                        existingTags: [TagDef], allowSuggestions: Bool = true) async -> ItemCandidate {
         let social = [.instagram, .tiktok, .x].contains(metadata.sourceType)
         if social, memo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let venue = PostContext.featuredVenue([caption, metadata.description ?? ""].joined(separator: "\n")) {
@@ -82,8 +82,35 @@ enum CandidateGenerator {
                                  seasons: Classifier.seasons(venue.title), priority: .maybe, confidence: 0.7,
                                  needsUserConfirmation: false, sourceURL: metadata.resolvedURL, canonical: metadata.canonical)
         }
-        let model = await OnDeviceModel.generate(metadata: metadata, memo: memo,
-                                                  sharedText: caption, existingTags: existingTags)
+        let post = PostContext.supports(metadata.sourceType)
+        let model: ItemCandidate?
+        // Preserve strong structured evidence (including labelled shops and
+        // short standalone video headings) and explicit user notes.
+        let narrative = !caption.isEmpty || !(metadata.description ?? "").isEmpty
+        if allowSuggestions && post && narrative && memo.isEmpty && metadata.placeName == nil {
+            let fields = [caption, social ? nil : metadata.title, metadata.description].compactMap { $0 }
+                .filter { !GenericTitle.isGeneric($0) }
+            let text = fields.map { field in
+                field.replacingOccurrences(of: #"(?i)(?<![\w.])@[a-z0-9_][a-z0-9_.]*"#,
+                                           with: " ", options: .regularExpression)
+            }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let reading = await ImageWish.readSubject(text),
+               let title = quotedTitle(reading, text: text) {
+                let rule = RuleBasedCandidate.make(metadata: metadata, memo: memo, sharedText: caption,
+                                                   allTags: existingTags)
+                if rule.title == title, !rule.shouldConfirm { return rule }
+                let hints = [reading.intent.tag].compactMap { $0 } + Classifier.tags(title)
+                return ItemCandidate(title: title, tags: TagValidator.validate(hints, against: existingTags),
+                                     seasons: Classifier.seasons(text), priority: .maybe, confidence: 0.65,
+                                     needsUserConfirmation: true, sourceURL: metadata.resolvedURL,
+                                     canonical: metadata.canonical)
+            }
+            // Never run a second model request when extraction fails.
+            model = nil
+        } else {
+            model = await OnDeviceModel.generate(metadata: metadata, memo: memo,
+                                                 sharedText: caption, existingTags: existingTags)
+        }
         var candidate: ItemCandidate
         if let model, !model.shouldConfirm, !social || ScreenshotCapture.compactTitle(model.title) {
             candidate = model
@@ -109,6 +136,22 @@ enum CandidateGenerator {
         // Never hand back an over-long title (e.g. a page title that slipped through).
         candidate.title = String(candidate.title.prefix(ItemCandidate.titleMaxLength))
         return candidate
+    }
+
+    static func quotedTitle(_ reading: ImageWish.Reading, text: String) -> String? {
+        let name = reading.subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = reading.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard reading.intent != .unknown, ScreenshotCapture.compactTitle(name),
+              !name.contains("�"), text.contains(name) else { return nil }
+        if reading.intent == .cook, !name.hasPrefix("手作り"), ScreenshotCapture.compactTitle("手作り" + name) {
+            return "手作り" + name
+        }
+        if reading.intent == .taste, ImageWish.canPair(name, with: detail),
+           ScreenshotCapture.compactTitle(detail), text.contains(detail),
+           ScreenshotCapture.compactTitle(name + "の" + detail) {
+            return name + "の" + detail
+        }
+        return name
     }
 }
 
