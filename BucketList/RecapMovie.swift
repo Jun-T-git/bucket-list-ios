@@ -4,21 +4,22 @@ import UIKit
 
 enum RecapMovie {
     final class Result {
-        init(url: URL, instagramURL: URL, missing: Int, stillVideos: Int) {
+        init(url: URL, silentURL: URL, missing: Int, stillVideos: Int) {
             self.url = url
-            self.instagramURL = instagramURL
+            self.silentURL = silentURL
             self.missing = missing
             self.stillVideos = stillVideos
         }
         deinit { remove() }
         let url: URL
-        // Keep the original video-only render for adding music inside Instagram.
-        let instagramURL: URL
+        // Keep the original video-only render for sharing without the soundtrack.
+        let silentURL: URL
+        var hasSoundtrack: Bool { url != silentURL }
         let missing: Int
         let stillVideos: Int
         func remove() {
             try? FileManager.default.removeItem(at: url)
-            if instagramURL != url { try? FileManager.default.removeItem(at: instagramURL) }
+            if silentURL != url { try? FileManager.default.removeItem(at: silentURL) }
         }
     }
 
@@ -44,8 +45,8 @@ enum RecapMovie {
         try Task.checkCancellation()
         let raw = outputFolder.appendingPathComponent("Wishes-\(UUID()).mp4")
         let final = song == .silent ? raw : raw.deletingPathExtension().appendingPathExtension("music.mp4")
-        try FileManager.default.linkItem(at: source.instagramURL, to: raw)
-        let output = Result(url: final, instagramURL: raw, missing: source.missing, stillVideos: source.stillVideos)
+        try FileManager.default.linkItem(at: source.silentURL, to: raw)
+        let output = Result(url: final, silentURL: raw, missing: source.missing, stillVideos: source.stillVideos)
         if song != .silent { try await addMusic(to: raw, output: final, songName: song.rawValue) }
         try Task.checkCancellation()
         return output
@@ -215,7 +216,7 @@ enum RecapMovie {
         try Task.checkCancellation()
         await progress(1)
         success = true
-        return Result(url: final, instagramURL: raw, missing: missing, stillVideos: stillVideos)
+        return Result(url: final, silentURL: raw, missing: missing, stillVideos: stillVideos)
     }
 
     // Geometry is in 720-point portrait space, rendered at 1.5x.

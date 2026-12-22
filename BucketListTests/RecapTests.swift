@@ -82,24 +82,26 @@ struct RecapTests {
         #expect(size == CGSize(width: 1080, height: 1920))
         let audio = try await asset.loadTracks(withMediaType: .audio)
         #expect(audio.count == 1)
-        let instagram = AVURLAsset(url: movie.instagramURL)
-        let silentAudio = try await instagram.loadTracks(withMediaType: .audio)
-        let silentVideo = try await instagram.loadTracks(withMediaType: .video)
-        let silentDuration = try await instagram.load(.duration)
+        #expect(movie.hasSoundtrack)
+        let silentAsset = AVURLAsset(url: movie.silentURL)
+        let silentAudio = try await silentAsset.loadTracks(withMediaType: .audio)
+        let silentVideo = try await silentAsset.loadTracks(withMediaType: .video)
+        let silentDuration = try await silentAsset.load(.duration)
         #expect(silentAudio.isEmpty)
         #expect(silentVideo.count == 1)
         #expect(abs(silentDuration.seconds - duration.seconds) < 0.05)
         movie.remove()
         #expect(!FileManager.default.fileExists(atPath: movie.url.path))
-        #expect(!FileManager.default.fileExists(atPath: movie.instagramURL.path))
+        #expect(!FileManager.default.fileExists(atPath: movie.silentURL.path))
     }
 
-    @Test func silentExportReusesInstagramMovie() async throws {
+    @Test func silentExportReusesSilentFile() async throws {
         var film = Recap([wish(1)])
         film.song = .silent
         let movie = try await RecapMovie.render(film) { _ in }
         defer { movie.remove() }
-        #expect(movie.url == movie.instagramURL)
+        #expect(!movie.hasSoundtrack)
+        #expect(movie.url == movie.silentURL)
         let tracks = try await AVURLAsset(url: movie.url).loadTracks(withMediaType: .audio)
         #expect(tracks.isEmpty)
     }
@@ -117,7 +119,7 @@ struct RecapTests {
             film.titles = true
             let movie = try await RecapMovie.render(film) { _ in }
             defer { movie.remove() }
-            let asset = AVURLAsset(url: movie.instagramURL)
+            let asset = AVURLAsset(url: movie.silentURL)
             let duration = try await asset.load(.duration)
             #expect(abs(duration.seconds - 7.5) < 0.05)
             let shot = try await AVAssetImageGenerator(asset: asset).image(at: CMTime(seconds: 4, preferredTimescale: 24))
@@ -201,7 +203,7 @@ struct RecapTests {
         let changed = try await RecapMovie.rescore(original, song: .together)
         original.remove()
         defer { changed.remove() }
-        let shared = AVURLAsset(url: changed.instagramURL)
+        let shared = AVURLAsset(url: changed.silentURL)
         let regular = AVURLAsset(url: changed.url)
         let video = try await shared.loadTracks(withMediaType: .video)
         let silent = try await shared.loadTracks(withMediaType: .audio)
@@ -209,7 +211,9 @@ struct RecapTests {
         #expect(video.count == 1 && silent.isEmpty && audio.count == 1)
         let muted = try await RecapMovie.rescore(changed, song: .silent)
         defer { muted.remove() }
-        #expect(muted.url == muted.instagramURL)
-        #expect(try Data(contentsOf: muted.url) == Data(contentsOf: changed.instagramURL))
+        #expect(!muted.hasSoundtrack)
+        #expect(changed.hasSoundtrack)
+        #expect(muted.url == muted.silentURL)
+        #expect(try Data(contentsOf: muted.url) == Data(contentsOf: changed.silentURL))
     }
 }

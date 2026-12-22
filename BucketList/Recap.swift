@@ -127,11 +127,11 @@ struct RecapDraft: Equatable {
         if !force && current == film {
             if job != nil { return }
             if let result, FileManager.default.fileExists(atPath: result.url.path),
-               FileManager.default.fileExists(atPath: result.instagramURL.path) { return }
+               FileManager.default.fileExists(atPath: result.silentURL.path) { return }
         }
         let reusable = result.flatMap { previous in
             !force && current?.visualTrack == film.visualTrack && previous.missing == 0
-                && FileManager.default.fileExists(atPath: previous.instagramURL.path) ? previous : nil
+                && FileManager.default.fileExists(atPath: previous.silentURL.path) ? previous : nil
         }
         reset()
         guard !film.items.isEmpty else { return }
@@ -530,28 +530,8 @@ private struct MoviePreview: View {
             if movie.stillVideos > 0 {
                 Text("動画\(movie.stillVideos)件は静止画で表示しています。").font(.caption)
             }
-            ShareLink(item: movie.instagramURL) {
-                HStack {
-                    Image(systemName: "camera").font(.title3)
-                    Text("Instagram用に共有").bold()
-                    Text("音楽なし").font(.caption.bold()).foregroundStyle(.black.opacity(0.65))
-                }.frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(.black).background(.white, in: Capsule())
-            }
-            .simultaneousGesture(TapGesture().onEnded { player?.pause() })
-            Text("共有先でInstagramを選び、リールで曲を追加できます。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button { save(movie) } label: {
-                    Label(saving ? "保存中…" : saved ? "保存済み" : "写真に保存",
-                          systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }.disabled(saved || saving)
-                ShareLink(item: movie.url) {
-                    Label(film.song == .silent ? "その他の共有" : "音楽付きで共有", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }.simultaneousGesture(TapGesture().onEnded { player?.pause() })
-            }.font(.subheadline.bold())
+            MovieActions(movie: movie, saving: saving, saved: saved,
+                         save: { save(movie) }, pause: { player?.pause() })
         }
         .multilineTextAlignment(.center).padding(.horizontal, 20)
         .alert(item: $issue) { issue in
@@ -643,5 +623,79 @@ private struct MoviePreview: View {
             player = nil
             if engine.result == nil { engine.reset() }
         }
+    }
+}
+
+private struct MovieActions: View {
+    let movie: RecapMovie.Result
+    let saving: Bool
+    let saved: Bool
+    let save: () -> Void
+    let pause: () -> Void
+    @State private var choosingAudio = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var shareLabel: some View {
+        Label("共有", systemImage: "square.and.arrow.up")
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(.black).background(.white, in: Capsule())
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Button(action: save) {
+                Label(saving ? "保存中…" : saved ? "保存済み" : "写真に保存",
+                      systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(.white.opacity(0.16), in: Capsule())
+            }.disabled(saved || saving)
+            if movie.hasSoundtrack {
+                Button {
+                    pause()
+                    choosingAudio = true
+                } label: { shareLabel }
+                .accessibilityHint("音楽を付けるか選んでから共有先を選びます")
+            } else {
+                ShareLink(item: movie.silentURL) { shareLabel }
+                    .simultaneousGesture(TapGesture().onEnded { pause() })
+            }
+        }
+        .font(.subheadline.bold())
+        .sheet(isPresented: $choosingAudio) {
+            NavigationStack {
+                List {
+                    Section {
+                        ShareLink(item: movie.url) {
+                            option("音楽付き", "再生した音楽をそのまま使う", "music.note")
+                        }
+                        ShareLink(item: movie.silentURL) {
+                            option("音楽なし", "投稿先で好きな曲を付けたいときに", "speaker.slash")
+                        }
+                    }
+                }
+                .navigationTitle("動画を共有").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("閉じる") { choosingAudio = false }
+                    }
+                }
+            }
+            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(285), .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func option(_ title: String, _ detail: String, _ icon: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title3).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }.multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "square.and.arrow.up").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .foregroundStyle(.primary).padding(.vertical, 8).contentShape(Rectangle())
     }
 }
